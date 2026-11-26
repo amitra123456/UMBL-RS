@@ -142,17 +142,28 @@ Spots when selling has gone **too far, too fast**, and real buyers are finally s
 
 ---
 
-## 6. Model DC — The Dead-Cat Bounce (Trap) Filter
+## 6. Model DC — The Dead-Cat Bounce (Trap) Filter & Macro Safety Guards
 
 **What it is for:**  
-During big crashes, stocks often have violent 1-day rallies (`+5%` to `+7%`) that fool investors into buying right before the next drop. **Model DC** acts as a **safety lock** on Model B — you are only allowed to buy an early bottom if **all 4 checks pass**:
+During big crashes, stocks often have violent 1-day rallies (`+5%` to `+7%`) that fool investors into buying right before the next drop. **Model DC** acts as a **safety lock** on Model B — a **Green Bottom Arrow** only fires if **all 4 DC checks AND 2 Macro Safety Guards pass**:
 
 | Safety Check | Requirement | Plain-English Meaning |
 | :--- | :--- | :--- |
 | **1. Danger Is Falling** | `Model M` is flat or going down (`dM <= 0`) | The crash must stop accelerating first. |
 | **2. Big-Money Selling Cooled** | `Model L < 60` | Fewer than 3 institutional liquidation alarms are firing. |
 | **3. Bonds Stabilized** | `HYG / LQD` 3-day move `>= -0.20%` | Corporate bond investors have stopped panicking. |
-| **4. No Heavy Rejection Wick** | Candle upper wick `<= 35%` | Buyers actually held the gains into the close (didn't fade back down). |
+| **4. No Heavy Rejection Wick** | Candle upper wick `<= 35%` + Green Close | Buyers actually held the gains into the close (didn't fade back down). |
+| **5. No Extreme Panic Guard** | **`VIX < 45`** | Don't catch a `VIX 50+` circuit-breaker falling knife. |
+| **6. No Rate-Shock Trap Guard** | If **`VIX >= 25`**, `10-Year` yield (`^TNX`) 21-day change **`<= +0.10`** | Don't buy high-fear bear bounces while interest rates are actively surging. |
+
+**Two-Tier Sizing & Fail-Safe:**
+- **Tier 1 — Full Green Arrow (`100%` Buy):** `VIX < 25` *(calm bull-pullback bottom)*.
+- **Tier 2 — Pilot Green Arrow (`50%` Buy):** `25 <= VIX < 45` **and** `^TNX 21D <= +0.10` *(high-fear V-bottom with easing bond yields)* — **10-Day Fail-Safe:** if the trade is still red at Day `+10`, exit.
+
+### How to Tell Within `5` Days If the Bounce Is Real ("Surety Clues")
+Once a Green Arrow fires, watch **`Model U`**, **`Red Swan`**, and **`Model M`** over the next **5 trading days**:
+- **High-Confidence Runaway Bounce:** **`Model U` jumps `>= +5` points** (clearing `52%`), **`Red Swan` drops below `50`**, and **`Model M` drops by `>= 10` points** → hold full size.
+- **Choppy / Retest Risk:** `Model U` stays stuck flat below `50%`, `Red Swan` creeps back up above `50`, and `Model M` stays above `40%` → tighten stops or keep size at `50%`.
 
 ---
 

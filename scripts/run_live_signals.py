@@ -208,10 +208,18 @@ def compute_symbol_umb_v2(symbol: str, px_df: pd.DataFrame, macro_df: pd.DataFra
     red_warn_armed = red_swan_4of5_day0.rolling(21, min_periods=1).max() >= 1
 
     # ---------------------------------------------------------
-    # 6. Model DC (Dead-Cat Bounce Gate using M_EMA5 & HYG/LQD 3D)
+    # 6. Model DC (Dead-Cat Bounce Gate) & Upgraded Green Arrow Macro Guards
     # ---------------------------------------------------------
     cred_3d = hyg_lqd.pct_change(3) * 100.0
     dc_cleared = (dM_dt <= 0.0) & (model_l < 60) & (cred_3d >= -0.20) & (upper_wick <= 0.35)
+    tnx_21d = df["TNX"].diff(21).fillna(0.0)
+    green_macro_guard = (vix < 45.0) & ((vix < 25.0) | (tnx_21d <= 0.10))
+    green_bottom_fire = (model_b >= 40.0) & dc_cleared & (c >= o) & green_macro_guard
+    green_arrow_tier = pd.Series(
+        np.where(green_bottom_fire & (vix < 25.0), 1, np.where(green_bottom_fire, 2, 0)),
+        index=c.index,
+        dtype=int,
+    )
 
     out = pd.DataFrame({
         "Close": c,
@@ -230,6 +238,8 @@ def compute_symbol_umb_v2(symbol: str, px_df: pd.DataFrame, macro_df: pd.DataFra
         "RedSwan_4of5_Day0": red_swan_4of5_day0,
         "RedWarn_Armed": red_warn_armed,
         "DC_Cleared": dc_cleared,
+        "Green_Macro_Guard": green_macro_guard,
+        "Green_Arrow_Tier": green_arrow_tier,
         "VIX": vix,
         "VIX_3M": term_ratio,
         "Cred3D": cred_3d,
@@ -310,6 +320,8 @@ def compute_umb_scores(symbols=None, days: int = 7):
             "red_swan_4of5_day0": bool(last["RedSwan_4of5_Day0"]),
             "red_warn_armed": bool(last["RedWarn_Armed"]),
             "dc_cleared": bool(last["DC_Cleared"]),
+            "green_macro_guard": bool(last["Green_Macro_Guard"]),
+            "green_arrow_tier": int(last["Green_Arrow_Tier"]),
             "regime": st_last,
             "posture": pos_last,
         }
