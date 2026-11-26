@@ -9,7 +9,8 @@ show_u      = input.bool(true, "Show Model U (Trend Compass %)", group=grp_show)
 show_rs     = input.bool(true, "Show Red Swan (Leading Fragility)", group=grp_show)
 show_m      = input.bool(true, "Show Model M (Crash Speedometer %)", group=grp_show)
 show_l      = input.bool(true, "Show Model L (Liquidation Bars 0-100)", group=grp_show)
-show_guides = input.bool(true, "Show Key Reference Lines (42 / 52 / 70)", group=grp_show)
+show_guides = input.bool(true, "Show Key Reference Lines (42 / 52 / 55 / 70)", group=grp_show)
+show_cool   = input.bool(true, "Shade Model Cooling Zone (Red Swan Cancel)", group=grp_show)
 
 grp_cfg  = "2. Model Parameters"
 rs_clip_z   = input.float(2.5, "Red Swan Outlier Z-Cap (+/-)", minval=1.5, maxval=4.0, step=0.25, group=grp_cfg)
@@ -58,6 +59,7 @@ f_log_ratio_chg(series float num, series float den, simple int lb) =>
 // =============================================================================
 // 4. COMPUTE MODEL U, RED SWAN, MODEL M, MODEL L (0..100 SCALE)
 // =============================================================================
+ema20  = ta.ema(close, 20)
 sma50  = ta.sma(close, 50)
 sma200 = ta.sma(close, 200)
 ret1   = close[1] > 0 ? (close / close[1] - 1.0) : 0.0
@@ -76,13 +78,14 @@ hl_mom    = 0.5 * f_log_ratio_chg(hyg, lqd, 21) + 0.5 * f_log_ratio_chg(hyg, lqd
 comp_cred = f_clip(50.0 + f_zscore(hl_mom, 252) * 25.0, 0.0, 100.0)
 model_u   = ta.ema(0.35 * comp_ts + 0.25 * comp_don + 0.20 * comp_vol + 0.20 * comp_cred, u_ema_len)
 
-// Red Swan (Clipped +/-2.5s)
-p1_br    = f_clip(-0.5 * f_zscore(f_log_ratio_chg(rsp, spy, 42), 252) - 0.5 * f_zscore(f_log_ratio_chg(iwm, qqq, 42), 252), -rs_clip_z, rs_clip_z)
-p2_rt    = f_clip(f_zscore(tnx - nz(tnx[42], tnx), 252), -rs_clip_z, rs_clip_z)
-p3_cr    = f_clip(-0.6 * f_zscore(f_log_ratio_chg(hyg, lqd, 21), 252) - 0.4 * f_zscore(f_log_ratio_chg(smh, qqq, 21), 252), -rs_clip_z, rs_clip_z)
-p4_df    = f_clip(0.5 * f_zscore(f_log_ratio_chg(xlu, spy, 21), 252) + 0.5 * f_zscore(f_log_ratio_chg(xlp, xly, 21), 252), -rs_clip_z, rs_clip_z)
-p5_vx    = f_clip(f_zscore((vix > 0 and nz(vix[21]) > 0) ? math.log(vix / vix[21]) : 0.0, 252), -rs_clip_z, rs_clip_z)
-red_swan = ta.ema(f_clip(50.0 + (0.25 * p1_br + 0.20 * p2_rt + 0.20 * p3_cr + 0.20 * p4_df + 0.15 * p5_vx) * 25.0, 0.0, 100.0), rs_ema_len)
+// Red Swan (Clipped +/-2.5s) & Model Cooling
+p1_br      = f_clip(-0.5 * f_zscore(f_log_ratio_chg(rsp, spy, 42), 252) - 0.5 * f_zscore(f_log_ratio_chg(iwm, qqq, 42), 252), -rs_clip_z, rs_clip_z)
+p2_rt      = f_clip(f_zscore(tnx - nz(tnx[42], tnx), 252), -rs_clip_z, rs_clip_z)
+p3_cr      = f_clip(-0.6 * f_zscore(f_log_ratio_chg(hyg, lqd, 21), 252) - 0.4 * f_zscore(f_log_ratio_chg(smh, qqq, 21), 252), -rs_clip_z, rs_clip_z)
+p4_df      = f_clip(0.5 * f_zscore(f_log_ratio_chg(xlu, spy, 21), 252) + 0.5 * f_zscore(f_log_ratio_chg(xlp, xly, 21), 252), -rs_clip_z, rs_clip_z)
+p5_vx      = f_clip(f_zscore((vix > 0 and nz(vix[21]) > 0) ? math.log(vix / vix[21]) : 0.0, 252), -rs_clip_z, rs_clip_z)
+red_swan   = ta.ema(f_clip(50.0 + (0.25 * p1_br + 0.20 * p2_rt + 0.20 * p3_cr + 0.20 * p4_df + 0.15 * p5_vx) * 25.0, 0.0, 100.0), rs_ema_len)
+rs_cooling = (red_swan < 55.0) and (term_rat < 0.90) and (close > ema20)
 
 // Model M (EMA-5)
 hyg_ief   = ief > 1e-9 ? hyg / ief : 1.0
@@ -94,12 +97,12 @@ clv_ema5  = ta.ema(((close - low) - (high - close)) / hl_rng, 5)
 hi20      = ta.highest(high, 20)
 lo20      = ta.lowest(low, 20)
 pos20     = (hi20 - lo20) > 1e-9 ? (close - lo20) / (hi20 - lo20) : 0.5
-m_t1    = math.max(0.0, (term_rat - 0.95) / 0.15) * 2.0 + math.max(0.0, (vix - 20.0) / 10.0) * 1.5
-m_t2    = math.max(0.0, -hyg_ief_z) * 1.5 + math.max(0.0, -clv_ema5) * 1.5
-m_t3    = math.max(0.0, (0.50 - pos20) * 2.0) * 1.5 + math.max(0.0, -canary_z) * 1.5
-m_t4    = (close < sma50 ? 1.0 : 0.0) + (close < sma200 ? 1.5 : 0.0)
-m_lin   = m_t1 + m_t2 + m_t3 + m_t4
-model_m = ta.ema(100.0 / (1.0 + math.exp(-(m_lin - 6.5) / 2.0)), m_ema_len)
+m_t1      = math.max(0.0, (term_rat - 0.95) / 0.15) * 2.0 + math.max(0.0, (vix - 20.0) / 10.0) * 1.5
+m_t2      = math.max(0.0, -hyg_ief_z) * 1.5 + math.max(0.0, -clv_ema5) * 1.5
+m_t3      = math.max(0.0, (0.50 - pos20) * 2.0) * 1.5 + math.max(0.0, -canary_z) * 1.5
+m_t4      = (close < sma50 ? 1.0 : 0.0) + (close < sma200 ? 1.5 : 0.0)
+m_lin     = m_t1 + m_t2 + m_t3 + m_t4
+model_m   = ta.ema(100.0 / (1.0 + math.exp(-(m_lin - 6.5) / 2.0)), m_ema_len)
 
 // Model L (HYG/LQD)
 hyg_lqd   = lqd > 1e-9 ? hyg / lqd : 1.0
@@ -107,8 +110,9 @@ util_rat  = spy > 1e-9 ? xlu / spy : 1.0
 can_sma50 = ta.sma(canary, 50)
 hl_sma50  = ta.sma(hyg_lqd, 50)
 ut_sma20  = ta.sma(util_rat, 20)
-dn_v_10   = math.sum(ret1 < 0.0 ? volume : 0.0, 10)
-up_v_10   = math.sum(ret1 > 0.0 ? volume : 0.0, 10)
+vol_safe  = nz(volume, 0.0)
+dn_v_10   = math.sum(ret1 < 0.0 ? vol_safe : 0.0, 10)
+up_v_10   = math.sum(ret1 > 0.0 ? vol_safe : 0.0, 10)
 l_p1      = (canary < can_sma50 and nz(canary[10]) > 0 and (canary / canary[10] - 1.0) < -0.015) ? 20.0 : 0.0
 l_p2      = (hyg_lqd < hl_sma50 and nz(hyg_lqd[10]) > 0 and (hyg_lqd / hyg_lqd[10] - 1.0) < -0.008) ? 20.0 : 0.0
 l_p3      = (util_rat > ut_sma20 and nz(util_rat[10]) > 0 and (util_rat / util_rat[10] - 1.0) > 0.015) ? 20.0 : 0.0
@@ -119,6 +123,8 @@ model_l   = l_p1 + l_p2 + l_p3 + l_p4 + l_p5
 // =============================================================================
 // 5. CLEAN LOWER-PANE PLOTS
 // =============================================================================
+bgcolor(show_cool and rs_cooling ? color.new(#1f6feb, 93) : na, title="Model Cooling Background")
+
 l_col = model_l >= 80 ? color.new(#ff3b30, 70) : (model_l >= 60 ? color.new(#f0883e, 75) : color.new(#484f58, 85))
 plot(show_l ? model_l : na, "Model L (Liquidation)", color=l_col, style=plot.style_columns)
 plot(show_u ? model_u : na, "Model U (Trend %)", color=color.new(#39d353, 0), linewidth=2)
@@ -126,5 +132,6 @@ plot(show_rs ? red_swan : na, "Red Swan (Fragility)", color=color.new(#bc8cff, 0
 plot(show_m ? model_m : na, "Model M (Cascade %)", color=color.new(#ff7b72, 0), linewidth=2)
 
 plot(show_guides ? 70.0 : na, "70 — Red Swan / Cascade Line", color=color.new(#ff3b30, 55), linewidth=1, style=plot.style_linebr)
+plot(show_guides ? 55.0 : na, "55 — Model Cooling Line", color=color.new(#58a6ff, 65), linewidth=1, style=plot.style_linebr)
 plot(show_guides ? 52.0 : na, "52 — Model U Bull Line", color=color.new(#39d353, 60), linewidth=1, style=plot.style_linebr)
 plot(show_guides ? 42.0 : na, "42 — Model U Cash Line", color=color.new(#f0883e, 60), linewidth=1, style=plot.style_linebr)

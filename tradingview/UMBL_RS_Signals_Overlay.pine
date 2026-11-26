@@ -22,18 +22,29 @@ vix_tier1_cap  = input.float(25.0, "Full-Size VIX Cutoff (< = 100%, >= = 50% Pil
 tnx_max_21d    = input.float(0.10, "Max 10Y Yield 21D Rise When VIX >= Tier1", minval=-0.50, maxval=1.00, step=0.05, group=grp_grn)
 grn_cooldown   = input.int(20, "Cooldown Bars Between Yellow Arrows", minval=5, maxval=60, group=grp_grn)
 
-grp_uc  = "3. Ultra-Clean Bounce Confirmation (Deep Green Arrow)"
+grp_uc  = "3. Ultra-Clean Bounce Confirmation (Deep Green Arrow — Soft Caution Only)"
 uc_window      = input.int(7, "Confirmation Window After Yellow (Bars)", minval=2, maxval=15, group=grp_uc)
 uc_u_jump      = input.float(5.0, "Min Model U Jump (+pts)", minval=1.0, maxval=20.0, step=0.5, group=grp_uc)
 uc_u_floor     = input.float(52.0, "Min Model U Level (%)", minval=40.0, maxval=70.0, step=1.0, group=grp_uc)
 uc_rs_max      = input.float(50.0, "Max Red Swan Level (<)", minval=35.0, maxval=65.0, step=1.0, group=grp_uc)
 uc_m_drop      = input.float(10.0, "Min Model M Drop (-pts)", minval=2.0, maxval=30.0, step=1.0, group=grp_uc)
 
-grp_vis = "4. Chart Display Options"
+grp_inv = "4. Validated Invalidation Rules (Red & Green Stops)"
+rs_cool_frag    = input.float(55.0, "Red Cancel: Model Cooling Fragility (<)", minval=35.0, maxval=65.0, step=1.0, group=grp_inv)
+rs_cool_vix3m   = input.float(0.90, "Red Cancel: Model Cooling VIX/VIX3M (<)", minval=0.80, maxval=1.00, step=0.01, group=grp_inv)
+rs_hard_cap_pct = input.float(7.0, "Red Cancel: Hard Short Cap (+%, 0=Off)", minval=0.0, maxval=15.0, step=0.5, group=grp_inv)
+rs_arm_window   = input.int(21, "Red Active Window (Bars)", minval=5, maxval=42, group=grp_inv)
+grn_use_low3    = input.bool(true, "Green Stop: Close < 3-Day Washout Low", group=grp_inv)
+grn_d10_stop    = input.int(10, "Green Stop: Time-Stop Bars if Still Red (0=Off)", minval=0, maxval=21, group=grp_inv)
+grn_rebrk_on    = input.bool(true, "Green Stop: Emergency Re-Break (L>=80 & M>=80)", group=grp_inv)
+grn_track_win   = input.int(21, "Green Active Window (Bars)", minval=10, maxval=42, group=grp_inv)
+
+grp_vis = "5. Chart Display Options"
 show_red_arr   = input.bool(true, "Show Red Swan (4/5) Down Arrows", group=grp_vis)
 show_yel_arr   = input.bool(true, "Show Initial Bottom (Yellow) Up Arrows", group=grp_vis)
 show_dgrn_arr  = input.bool(true, "Show Ultra-Clean Bounce (Deep Green) Up Arrows", group=grp_vis)
-show_tier_lbl  = input.bool(true, "Show Clean Size Tags (100% / 50% / 4/5)", group=grp_vis)
+show_inv_marks = input.bool(true, "Show Invalidation Markers (X) & Active Stop Line", group=grp_vis)
+show_tier_lbl  = input.bool(true, "Show Clean Tags (RS 4/5 | BUY 100% | SURE | CANCEL/STOP)", group=grp_vis)
 show_ma_lines  = input.bool(false, "Show Reference EMA-20 & SMA-200", group=grp_vis)
 show_hud       = input.bool(true, "Show Live Status Table (Top-Right)", group=grp_vis)
 
@@ -82,6 +93,7 @@ ema10  = ta.ema(close, 10)
 ema20  = ta.ema(close, 20)
 sma50  = ta.sma(close, 50)
 sma200 = ta.sma(close, 200)
+low_3d = ta.lowest(low, 3)
 ret1   = close[1] > 0 ? (close / close[1] - 1.0) : 0.0
 
 // --- Model U (U_ZeroMA_v2, EMA-3 Smoothed) ---
@@ -136,8 +148,9 @@ can_sma50 = ta.sma(canary, 50)
 hl_sma50  = ta.sma(hyg_lqd, 50)
 ut_sma20  = ta.sma(util_rat, 20)
 
-dn_v_10   = math.sum(ret1 < 0.0 ? volume : 0.0, 10)
-up_v_10   = math.sum(ret1 > 0.0 ? volume : 0.0, 10)
+vol_safe  = nz(volume, 0.0)
+dn_v_10   = math.sum(ret1 < 0.0 ? vol_safe : 0.0, 10)
+up_v_10   = math.sum(ret1 > 0.0 ? vol_safe : 0.0, 10)
 
 l_p1 = (canary < can_sma50 and nz(canary[10]) > 0 and (canary / canary[10] - 1.0) < -0.015) ? 20.0 : 0.0
 l_p2 = (hyg_lqd < hl_sma50 and nz(hyg_lqd[10]) > 0 and (hyg_lqd / hyg_lqd[10] - 1.0) < -0.008) ? 20.0 : 0.0
@@ -162,6 +175,7 @@ red_swan   = ta.ema(rs_raw, rs_ema_len)
 hi63       = ta.highest(close, 63)
 near_high  = hi63 > 0 and (close / hi63 - 1.0) >= -(rs_near_hi_pct / 100.0)
 rs_cond    = near_high and (red_swan >= rs_thresh) and (rs_pillars >= rs_min_pillars)
+rs_cooling = (red_swan < rs_cool_frag) and (term_rat < rs_cool_vix3m) and (close > ema20)
 
 // =============================================================================
 // 6. UPGRADED 2-STEP GREEN BOTTOM (YELLOW = INITIAL | DEEP GREEN = ULTRA-CLEAN)
@@ -169,14 +183,14 @@ rs_cond    = near_high and (red_swan >= rs_thresh) and (rs_pillars >= rs_min_pil
 rsi5       = nz(ta.rsi(close, 5), 50.0)
 atr14      = math.max(nz(ta.atr(14), 1.0), 1e-9)
 z20        = (close - ema20) / atr14
-vol_ma20   = math.max(nz(ta.sma(volume, 20), 1.0), 1.0)
-rvol20     = volume / vol_ma20
+vol_ma20   = math.max(nz(ta.sma(vol_safe, 20), 1.0), 1.0)
+rvol20     = vol_safe / vol_ma20
 rvol_max5  = ta.highest(rvol20, 5)
 
 // Fixed-range 5-day flush VWAP proxy
 tp_bar     = (high + low + close) / 3.0
-pv5        = math.sum(tp_bar * volume, 5)
-v5         = math.max(math.sum(volume, 5), 1.0)
+pv5        = math.sum(tp_bar * vol_safe, 5)
+v5         = math.max(math.sum(vol_safe, 5), 1.0)
 fr_vwap5   = pv5 / v5
 
 r_rsi5     = f_clip((25.0 - rsi5) / 20.0, 0.0, 1.0)
@@ -186,7 +200,7 @@ r_exh_vol  = f_clip((rvol_max5 - 1.15) / 0.60, 0.0, 1.0)
 r_frvwap   = close >= fr_vwap5 * 0.998 ? 1.0 : 0.0
 
 // IS-learned fast reversal washout score (0..100)
-wash_score = (0.270 * r_rsi5 + 0.255 * r_exh_vol + 0.245 * r_z20 + 0.197 * r_pos20 + 0.033 * r_frvwap) * 100.0
+wash_score  = (0.270 * r_rsi5 + 0.255 * r_exh_vol + 0.245 * r_z20 + 0.197 * r_pos20 + 0.033 * r_frvwap) * 100.0
 wash_recent = ta.highest(wash_score, wash_lookback) >= wash_thresh
 
 hi42       = ta.highest(close, 42)
@@ -201,41 +215,110 @@ macro_ok   = (vix < vix_max_cap) and ((vix < vix_tier1_cap) or (tnx_21d <= tnx_m
 yel_cond   = in_dd and wash_recent and dc_cleared and (close >= open) and macro_ok
 
 // =============================================================================
-// 7. FIRST-FIRE STATE TRACKER (ZERO SUCCESSIVE ARROWS!) + ULTRA-CLEAN TRACKER
+// 7. FIRST-FIRE STATE TRACKER + VALIDATED RED & GREEN INVALIDATION LOGIC
 // =============================================================================
 var int   last_red_bar  = -9999
+var bool  rs_active     = false
+var float rs_arm_px     = na
+var int   rs_age        = 0
+
 var int   last_yel_bar  = -9999
+var bool  grn_active    = false
+var float grn_entry_px  = na
+var float grn_stop_px   = na
+var int   grn_age       = 0
 var float yel_u0        = na
 var float yel_m0        = na
 var bool  uc_fired_cur  = false
 
+// --- Check Active Red Swan Invalidation (Primary: Model Cooling | Hard Cap: +7%) ---
+bool   red_inv_fire   = false
+string red_inv_reason = ""
+if rs_active
+    rs_age += 1
+    bool cap_hit = (rs_hard_cap_pct > 0.0) and (not na(rs_arm_px)) and (close >= rs_arm_px * (1.0 + rs_hard_cap_pct / 100.0))
+    if rs_cooling
+        red_inv_fire   := true
+        red_inv_reason := "RS COOL"
+        rs_active      := false
+        rs_arm_px      := na
+    else if cap_hit
+        red_inv_fire   := true
+        red_inv_reason := "RS +CAP"
+        rs_active      := false
+        rs_arm_px      := na
+    else if rs_age > rs_arm_window
+        rs_active := false
+        rs_arm_px := na
+
+// --- Check Active Green Bottom Invalidation (3D Washout Low | Day+10 Time-Stop | Re-Break) ---
+bool   grn_inv_fire   = false
+string grn_inv_reason = ""
+if grn_active
+    grn_age += 1
+    bool hit_low3  = grn_use_low3 and (not na(grn_stop_px)) and (close < grn_stop_px)
+    bool hit_d10   = (grn_d10_stop > 0) and (grn_age == grn_d10_stop) and (not na(grn_entry_px)) and (close < grn_entry_px)
+    bool hit_rebrk = grn_rebrk_on and (model_l >= 80.0) and (model_m >= 80.0)
+    if hit_low3
+        grn_inv_fire   := true
+        grn_inv_reason := "STOP LOW"
+        grn_active     := false
+        grn_stop_px    := na
+    else if hit_d10
+        grn_inv_fire   := true
+        grn_inv_reason := "D+10 STOP"
+        grn_active     := false
+        grn_stop_px    := na
+    else if hit_rebrk
+        grn_inv_fire   := true
+        grn_inv_reason := "REBREAK"
+        grn_active     := false
+        grn_stop_px    := na
+    else if grn_age > grn_track_win
+        grn_active  := false
+        grn_stop_px := na
+
+// --- First-Fire Red Swan (Day 0) ---
 red_fire = rs_cond and (bar_index - last_red_bar >= rs_cooldown)
 if red_fire
     last_red_bar := bar_index
+    rs_active    := true
+    rs_arm_px    := close
+    rs_age       := 0
 
+// --- First-Fire Initial Yellow Bottom ---
 yel_fire = yel_cond and (bar_index - last_yel_bar >= grn_cooldown)
 if yel_fire
     last_yel_bar := bar_index
+    grn_active   := true
+    grn_entry_px := close
+    grn_stop_px  := low_3d
+    grn_age      := 0
     yel_u0       := model_u
     yel_m0       := model_m
     uc_fired_cur := false
 
-// Deep Green Ultra-Clean Confirmation: fires ONCE within uc_window bars after Yellow
+// --- Deep Green Ultra-Clean Confirmation (fires ONCE while Green is still active) ---
 bars_since_yel = bar_index - last_yel_bar
-uc_eligible    = (bars_since_yel >= 1) and (bars_since_yel <= uc_window) and (not uc_fired_cur) and (not na(yel_u0))
+uc_eligible    = grn_active and (bars_since_yel >= 1) and (bars_since_yel <= uc_window) and (not uc_fired_cur) and (not na(yel_u0))
 uc_cond        = uc_eligible and ((model_u - yel_u0) >= uc_u_jump) and (model_u >= uc_u_floor) and (red_swan < uc_rs_max) and ((model_m - yel_m0) <= -uc_m_drop)
 if uc_cond
     uc_fired_cur := true
 
 // =============================================================================
-// 8. CLEAN PLOTS, ARROWS & OPTIONAL HUD TABLE
+// 8. CLEAN PLOTS, ARROWS, INVALIDATION MARKERS & OPTIONAL HUD TABLE
 // =============================================================================
 plot(show_ma_lines ? ema20 : na, "EMA 20", color=color.new(#f0883e, 35), linewidth=1)
 plot(show_ma_lines ? sma200 : na, "SMA 200", color=color.new(#8b949e, 35), linewidth=2)
+plot(show_inv_marks and grn_active ? grn_stop_px : na, "Active Green 3D Washout Stop", color=color.new(#ff7b72, 25), linewidth=1, style=plot.style_linebr)
 
 plotshape(show_red_arr and red_fire, title="Red Swan 4/5 Top", style=shape.triangledown, location=location.abovebar, color=color.new(#ff3b30, 0), size=size.normal)
 plotshape(show_yel_arr and yel_fire, title="Initial Bottom (Yellow)", style=shape.triangleup, location=location.belowbar, color=color.new(#ffd60a, 0), size=size.normal)
 plotshape(show_dgrn_arr and uc_cond, title="Ultra-Clean Bounce (Deep Green)", style=shape.triangleup, location=location.belowbar, color=color.new(#008000, 0), size=size.large)
+
+// Invalidation X Markers (Subtle & Clean)
+plotshape(show_inv_marks and red_inv_fire, title="Red Swan Invalidated (Model Cooling)", style=shape.xcross, location=location.abovebar, color=color.new(#58a6ff, 0), size=size.small)
+plotshape(show_inv_marks and grn_inv_fire, title="Green Bottom Invalidated (Stop Hit)", style=shape.xcross, location=location.belowbar, color=color.new(#ff7b72, 0), size=size.small)
 
 if show_tier_lbl and show_red_arr and red_fire
     label.new(bar_index, high, "RS " + str.tostring(rs_pillars) + "/5", style=label.style_label_down, color=color.new(#ff3b30, 15), textcolor=color.white, size=size.tiny)
@@ -247,27 +330,39 @@ if show_tier_lbl and show_yel_arr and yel_fire
 if show_tier_lbl and show_dgrn_arr and uc_cond
     label.new(bar_index, low, "SURE", style=label.style_label_up, color=color.new(#006400, 10), textcolor=color.white, size=size.tiny)
 
+if show_tier_lbl and show_inv_marks and red_inv_fire
+    label.new(bar_index, high, red_inv_reason, style=label.style_label_down, color=color.new(#1f6feb, 20), textcolor=color.white, size=size.tiny)
+
+if show_tier_lbl and show_inv_marks and grn_inv_fire
+    label.new(bar_index, low, grn_inv_reason, style=label.style_label_up, color=color.new(#da3633, 20), textcolor=color.white, size=size.tiny)
+
 // Compact Top-Right Live Status HUD
-var table hud = table.new(position.top_right, 2, 7, bgcolor=color.new(#0d1117, 15), border_color=color.new(#30363d, 0), border_width=1)
+var table hud = table.new(position.top_right, 2, 9, bgcolor=color.new(#0d1117, 15), border_color=color.new(#30363d, 0), border_width=1)
 if show_hud and barstate.islast
     table.cell(hud, 0, 0, "UMBL-RS Live", text_color=color.white, text_size=size.small, bgcolor=color.new(#161b22, 0))
     table.cell(hud, 1, 0, syminfo.ticker, text_color=color.new(#58a6ff, 0), text_size=size.small, bgcolor=color.new(#161b22, 0))
     table.cell(hud, 0, 1, "Red Swan", text_color=color.silver, text_size=size.tiny)
-    table.cell(hud, 1, 1, str.tostring(red_swan, "#.1") + " (" + str.tostring(rs_pillars) + "/5)", text_color=red_swan >= rs_thresh and rs_pillars >= rs_min_pillars ? color.red : color.white, text_size=size.tiny)
+    table.cell(hud, 1, 1, str.tostring(red_swan, "0.0") + " (" + str.tostring(rs_pillars) + "/5)", text_color=red_swan >= rs_thresh and rs_pillars >= rs_min_pillars ? color.red : color.white, text_size=size.tiny)
     table.cell(hud, 0, 2, "Model U", text_color=color.silver, text_size=size.tiny)
-    table.cell(hud, 1, 2, str.tostring(model_u, "#.1") + "%", text_color=model_u >= 52 ? color.lime : (model_u < 42 ? color.red : color.yellow), text_size=size.tiny)
+    table.cell(hud, 1, 2, str.tostring(model_u, "0.0") + "%", text_color=model_u >= 52 ? color.lime : (model_u < 42 ? color.red : color.yellow), text_size=size.tiny)
     table.cell(hud, 0, 3, "Model M", text_color=color.silver, text_size=size.tiny)
-    table.cell(hud, 1, 3, str.tostring(model_m, "#.1") + "%", text_color=model_m >= 70 ? color.red : (model_m < 45 ? color.lime : color.yellow), text_size=size.tiny)
+    table.cell(hud, 1, 3, str.tostring(model_m, "0.0") + "%", text_color=model_m >= 70 ? color.red : (model_m < 45 ? color.lime : color.yellow), text_size=size.tiny)
     table.cell(hud, 0, 4, "Model L", text_color=color.silver, text_size=size.tiny)
-    table.cell(hud, 1, 4, str.tostring(model_l, "#") + "/100", text_color=model_l >= 80 ? color.red : (model_l >= 60 ? color.orange : color.lime), text_size=size.tiny)
+    table.cell(hud, 1, 4, str.tostring(model_l, "0") + "/100", text_color=model_l >= 80 ? color.red : (model_l >= 60 ? color.orange : color.lime), text_size=size.tiny)
     table.cell(hud, 0, 5, "VIX / TNX21", text_color=color.silver, text_size=size.tiny)
-    table.cell(hud, 1, 5, str.tostring(vix, "#.1") + " / " + str.tostring(tnx_21d, "+#.2"), text_color=color.white, text_size=size.tiny)
+    table.cell(hud, 1, 5, str.tostring(vix, "0.0") + " / " + str.tostring(tnx_21d, "+0.00;-0.00"), text_color=color.white, text_size=size.tiny)
     table.cell(hud, 0, 6, "DC Gate", text_color=color.silver, text_size=size.tiny)
     table.cell(hud, 1, 6, dc_cleared ? "OPEN" : "CLOSED", text_color=dc_cleared ? color.lime : color.red, text_size=size.tiny)
+    table.cell(hud, 0, 7, "Red State", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 7, rs_active ? "ACTIVE (D+" + str.tostring(rs_age) + ")" : (red_inv_fire ? "CANCELLED" : "IDLE"), text_color=rs_active ? color.red : (red_inv_fire ? color.aqua : color.gray), text_size=size.tiny)
+    table.cell(hud, 0, 8, "Green Stop", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 8, grn_active and not na(grn_stop_px) ? "$" + str.tostring(grn_stop_px, "0.00") + " (D+" + str.tostring(grn_age) + ")" : (grn_inv_fire ? "STOPPED" : "IDLE"), text_color=grn_active ? color.lime : (grn_inv_fire ? color.orange : color.gray), text_size=size.tiny)
 
 // =============================================================================
 // 9. TRADINGVIEW ALERTS
 // =============================================================================
 alertcondition(red_fire, title="UMBL-RS: Red Swan 4/5 Top", message="UMBL-RS Red Swan 4/5 Top fired on {{ticker}} at {{close}}")
+alertcondition(red_inv_fire, title="UMBL-RS: Red Swan Invalidated (Model Cooling)", message="UMBL-RS Red Swan cancelled on {{ticker}} at {{close}}")
 alertcondition(yel_fire, title="UMBL-RS: Initial Yellow Bottom", message="UMBL-RS Initial Yellow Bottom fired on {{ticker}} at {{close}}")
 alertcondition(uc_cond, title="UMBL-RS: Ultra-Clean Deep Green Bounce", message="UMBL-RS Ultra-Clean Deep Green Bounce confirmed on {{ticker}} at {{close}}")
+alertcondition(grn_inv_fire, title="UMBL-RS: Green Bottom Invalidated (Stop Hit)", message="UMBL-RS Green Bottom invalidated on {{ticker}} at {{close}}")
