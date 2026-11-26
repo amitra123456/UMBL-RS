@@ -215,24 +215,32 @@ def compute_top_signals(ohlcv_df: pd.DataFrame, macro_df: pd.DataFrame) -> pd.Da
     )
 
     # ------------------------------------------------------------------
-    # 2. Model 1: Baseline_REDWARN (5-Pillar Leading Fragility)
+    # 2. Model 1: Baseline_REDWARN (5-Pillar Leading Fragility — Clipped +/-2.5s + 4/5 Day-0 Broad Stress)
     # ------------------------------------------------------------------
-    p1_breadth = -0.5 * _safe_z(_safe_log_ratio_change(rsp, ref_spy, 42)) - 0.5 * _safe_z(
-        _safe_log_ratio_change(iwm, ref_qqq, 42)
-    )
-    p2_rates = _safe_z(tnx - tnx.shift(42))
-    p3_credit_semi = -0.6 * _safe_z(_safe_log_ratio_change(hyg, lqd, 21)) - 0.4 * _safe_z(
-        _safe_log_ratio_change(smh, ref_qqq, 21)
-    )
-    p4_defensive = 0.5 * _safe_z(_safe_log_ratio_change(xlu, ref_spy, 21)) + 0.5 * _safe_z(
-        _safe_log_ratio_change(xlp, xly, 21)
-    )
-    p5_stealth_vol = _safe_z(np.log(vix / vix.shift(21).replace(0.0, np.nan)))
+    p1_breadth = (
+        -0.5 * _safe_z(_safe_log_ratio_change(rsp, ref_spy, 42))
+        - 0.5 * _safe_z(_safe_log_ratio_change(iwm, ref_qqq, 42))
+    ).clip(-2.5, 2.5)
+    p2_rates = _safe_z(tnx - tnx.shift(42)).clip(-2.5, 2.5)
+    p3_credit_semi = (
+        -0.6 * _safe_z(_safe_log_ratio_change(hyg, lqd, 21))
+        - 0.4 * _safe_z(_safe_log_ratio_change(smh, ref_qqq, 21))
+    ).clip(-2.5, 2.5)
+    p4_defensive = (
+        0.5 * _safe_z(_safe_log_ratio_change(xlu, ref_spy, 21))
+        + 0.5 * _safe_z(_safe_log_ratio_change(xlp, xly, 21))
+    ).clip(-2.5, 2.5)
+    p5_stealth_vol = _safe_z(np.log(vix / vix.shift(21).replace(0.0, np.nan))).clip(-2.5, 2.5)
 
+    red_swan_pillars = sum(
+        (p >= 0.5).astype("int64") for p in (p1_breadth, p2_rates, p3_credit_semi, p4_defensive, p5_stealth_vol)
+    )
     raw_frag = 0.25 * p1_breadth + 0.20 * p2_rates + 0.20 * p3_credit_semi + 0.20 * p4_defensive + 0.15 * p5_stealth_vol
     frag_raw = np.clip(50.0 + raw_frag * 25.0, 0.0, 100.0)
     frag_ema5 = frag_raw.ewm(span=5, adjust=False).mean()
     frag_ema10 = frag_raw.ewm(span=10, adjust=False).mean()
+    # Settled Red Swan Rule: 4/5 pillars >= +0.5 sigma, fire immediately on Day 0 (no waiting for red bar)
+    red_swan_4of5_day0 = near_high & (frag_ema5 >= 70.0) & (red_swan_pillars >= 4)
 
     # ------------------------------------------------------------------
     # 3. Model 2: TopModel_MacroDivergence (Enhanced RED WARN)
@@ -331,6 +339,8 @@ def compute_top_signals(ohlcv_df: pd.DataFrame, macro_df: pd.DataFrame) -> pd.Da
             # Required exports
             "frag_ema5": frag_ema5,
             "frag_ema10": frag_ema10,
+            "red_swan_pillars": red_swan_pillars,
+            "red_swan_4of5_day0": red_swan_4of5_day0.astype(bool),
             "top_score": top_score,
             "top_stage1_warn": top_stage1_warn.astype(bool),
             "top_stage2_exit": top_stage2_exit.astype(bool),

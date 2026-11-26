@@ -189,20 +189,23 @@ def compute_symbol_umb_v2(symbol: str, px_df: pd.DataFrame, macro_df: pd.DataFra
     model_l = p1 + p2 + p3 + p4 + p5
 
     # ---------------------------------------------------------
-    # 5. Leading Fragility RED WARN (EMA-5 & EMA-10 Smoothed + EMA-20 Confirm)
+    # 5. Leading Fragility RED SWAN (Clipped +/-2.5s + 4/5 Day-0 Broad Stress + EMA-20 Confirm)
     # ---------------------------------------------------------
-    f1 = -0.5 * zscore_rolling(np.log((df["RSP"] / df["SPY"]) / (df["RSP"] / df["SPY"]).shift(42))) \
-         - 0.5 * zscore_rolling(np.log((df["IWM"] / df["QQQ_MKT"]) / (df["IWM"] / df["QQQ_MKT"]).shift(42)))
-    f2 = zscore_rolling(df["TNX"] - df["TNX"].shift(42))
-    f3 = -0.6 * zscore_rolling(np.log(hyg_lqd / hyg_lqd.shift(21))) \
-         - 0.4 * zscore_rolling(np.log((df["SMH"] / df["QQQ_MKT"]) / (df["SMH"] / df["QQQ_MKT"]).shift(21)))
-    f4 = 0.5 * zscore_rolling(np.log(util / util.shift(21))) \
-         + 0.5 * zscore_rolling(np.log((df["XLP"] / df["XLY"]) / (df["XLP"] / df["XLY"]).shift(21)))
-    f5 = zscore_rolling(np.log(vix / vix.shift(21)))
+    f1 = (-0.5 * zscore_rolling(np.log((df["RSP"] / df["SPY"]) / (df["RSP"] / df["SPY"]).shift(42)))
+          - 0.5 * zscore_rolling(np.log((df["IWM"] / df["QQQ_MKT"]) / (df["IWM"] / df["QQQ_MKT"]).shift(42)))).clip(-2.5, 2.5)
+    f2 = zscore_rolling(df["TNX"] - df["TNX"].shift(42)).clip(-2.5, 2.5)
+    f3 = (-0.6 * zscore_rolling(np.log(hyg_lqd / hyg_lqd.shift(21)))
+          - 0.4 * zscore_rolling(np.log((df["SMH"] / df["QQQ_MKT"]) / (df["SMH"] / df["QQQ_MKT"]).shift(21)))).clip(-2.5, 2.5)
+    f4 = (0.5 * zscore_rolling(np.log(util / util.shift(21)))
+          + 0.5 * zscore_rolling(np.log((df["XLP"] / df["XLY"]) / (df["XLP"] / df["XLY"]).shift(21)))).clip(-2.5, 2.5)
+    f5 = zscore_rolling(np.log(vix / vix.shift(21))).clip(-2.5, 2.5)
+    frag_pillars = sum((p >= 0.5).astype(int) for p in (f1, f2, f3, f4, f5))
     frag_raw = np.clip(50.0 + (0.25 * f1 + 0.20 * f2 + 0.20 * f3 + 0.20 * f4 + 0.15 * f5) * 25.0, 0.0, 100.0)
     frag_ema5 = frag_raw.ewm(span=5, adjust=False).mean()
     frag_ema10 = frag_raw.ewm(span=10, adjust=False).mean()
-    red_warn_armed = frag_ema5.rolling(21).max() >= 70.0
+    dd63 = c / c.rolling(63, min_periods=20).max().replace(0, np.nan) - 1.0
+    red_swan_4of5_day0 = (dd63 >= -0.05) & (frag_ema5 >= 70.0) & (frag_pillars >= 4)
+    red_warn_armed = red_swan_4of5_day0.rolling(21, min_periods=1).max() >= 1
 
     # ---------------------------------------------------------
     # 6. Model DC (Dead-Cat Bounce Gate using M_EMA5 & HYG/LQD 3D)
@@ -223,6 +226,8 @@ def compute_symbol_umb_v2(symbol: str, px_df: pd.DataFrame, macro_df: pd.DataFra
         "L": model_l,
         "Frag_EMA5": frag_ema5,
         "Frag_EMA10": frag_ema10,
+        "Frag_Pillars": frag_pillars,
+        "RedSwan_4of5_Day0": red_swan_4of5_day0,
         "RedWarn_Armed": red_warn_armed,
         "DC_Cleared": dc_cleared,
         "VIX": vix,
@@ -301,6 +306,8 @@ def compute_umb_scores(symbols=None, days: int = 7):
             "model_l": int(last["L"]),
             "frag_ema5": round(float(last["Frag_EMA5"]), 2),
             "frag_ema10": round(float(last["Frag_EMA10"]), 2),
+            "frag_pillars": int(last["Frag_Pillars"]),
+            "red_swan_4of5_day0": bool(last["RedSwan_4of5_Day0"]),
             "red_warn_armed": bool(last["RedWarn_Armed"]),
             "dc_cleared": bool(last["DC_Cleared"]),
             "regime": st_last,

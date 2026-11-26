@@ -34,10 +34,12 @@ Most indicators only warn you *after* stocks have already fallen. **Red Swan** w
 | **4. Defensive Hiding** | **`20%`** | `XLU / SPY` (`50%`) & `XLP / XLY` (`50%`) over ~1 month (`21` days) | Are big funds rotating into safe utilities and groceries? |
 | **5. Stealth Fear** | **`15%`** | `VIX` creeping up over ~1 month (`21` days) | Is the fear gauge quietly rising even while stock prices look calm? |
 
-### How to Read It
+### How to Read It (Settled `4/5` Day-`0` Rule)
+- **Outlier Cap (`±2.5σ`):** Each of the 5 ingredients is capped so a freak move in one single sector (like regional banks in March 2023) cannot hijack the whole score.
 - **Under `45` (Green):** Healthy, broad rally.
 - **`65 – 69` (Yellow / Amber):** Cracks are forming under the surface — stop adding extra risk.
-- **`70+` (`RED WARN`):** High fragility. Trim risk (e.g., cut to `50%` or remove leverage) and get ready to exit to cash if price breaks below its `20`-day average (`EMA-20`).
+- **`70+` with `3 of 5` Pillars Stressed:** Early heads-up that fragility is spreading.
+- **`70+` with `4 of 5` Pillars Stressed (`RED SWAN` — Fire on Day `0`):** High-conviction broad market stress. **Act immediately on Day `0`** (do not wait for a red bar — testing showed waiting costs exit price). Trim risk right away and move to cash on confirmation.
 - **When to Ignore It (Invalidation):** If `QQQ` rallies **`+5%` to `+7%` higher** after the warning without breaking down, the warning is canceled (it was a false alarm).
 
 ---
