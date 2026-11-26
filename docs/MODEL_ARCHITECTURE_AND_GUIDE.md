@@ -1,150 +1,168 @@
-# UMBL-RS: Detailed Model Architecture & Mathematical Guide
+# Beginner's Guide to the UMBL-RS Models
 
-This document provides the complete mathematical specification, feature weights, state-machine rules, empirical trade-offs, and verification methodology for every model in the **UMBL-RS** repository:
-1. **Model U (`U_ZeroMA_v2` — Structural Trend Resilience, Zero-`200D`-MA)**
-2. **Model M (`M_EMA5` — Downside Cascade Hazard Probability)**
-3. **Model B (`Bottom Capitulation Reversal` & `< +3%` Early Bottom Engine)**
-4. **Model L (`Institutional Liquidation Tally Engine`)**
-5. **Model DC (`Dead-Cat Bounce Rejection Gate`)**
-6. **Red Swan (`RED WARN` — 5-Pillar `1–4` Week Leading Fragility Model)**
-7. **Unified State Machines (`Zero-MA Two-Stage`, `Hybrid Winner`, and `GOOG Single-Stock Hybrid`)**
+This guide explains every model in **UMBL-RS** in plain English — **what each model is for**, **what ingredients (features) it watches**, **how much weight each ingredient gets**, and **how to read the final score**.
 
 ---
 
-## 1. Strict Causal & Audit Principles
+## Quick Glossary of Market Ingredients Used Across the Models
 
-Every indicator and backtest in `umbl_rs/` adheres to four non-negotiable rules verified by `tests/test_audit_suite.py` (`53/53` passing tests):
-- **Zero Lookahead (`0.00e+00` diff):** Rolling Z-scores, EMAs, Donchian channels, and FR-VWAPs use strictly past data up to `Close(t)`. Truncating the dataset at any historical cutoff date `T` produces bit-for-bit identical signals at `T`.
-- **Next-Open Execution:** Signals computed at `Close(t-1)` are executed at `Open(t)`. Overnight return `Close(t-1) -> Open(t)` accrues on the prior weight `w(t-1)`, friction is charged on `|w(t) - w(t-1)|`, and intraday return `Open(t) -> Close(t)` accrues on the new weight `w(t)`.
-- **Real Cash Yield & Friction:** Idle cash earns daily `max(0, ^IRX / 100 / 252)` (real 3-month U.S. T-Bill yield, never a flat 4%), with `10 bps` standard friction and `20 bps` double-slippage stress tests.
-- **Strict IS / OOS Split:** All thresholds and structural designs are anchored on **In-Sample (`2008-01-01` → `2019-12-31`)** and evaluated untouched on **Out-of-Sample (`2020-01-01` → `2026-11-25`)**.
-
----
-
-## 2. Red Swan (`RED WARN` — `1–4` Week Leading Fragility Model)
-
-**File:** `umbl_rs/tops_engine.py`
-
-### Purpose
-Price-based indicators move contemporaneously with crashes. **Red Swan** measures *"how hollow the rally is under the hood"* using **5 non-`QQQ` cross-asset pillars** that deteriorate **`1–4` weeks (`5–21` trading days) *before*** mega-cap indices (`QQQ`/`SPY`) break down.
-
-### Exact Features & Weights (`0` to `100` Scale)
-Each pillar is standardized via a strictly causal `252`-day rolling Z-score:
-
-| # | Pillar | Weight | Formula (Causal `252D` Z-Score) | Economic Mechanism |
-| :---: | :--- | :---: | :--- | :--- |
-| **1** | **Breadth Divergence** | **`25%`** | `-0.5 * Z(log(RSP/SPY / shift(42))) - 0.5 * Z(log(IWM/QQQ / shift(42)))` | Equal-weight & small-caps roll over weeks before mega-cap leaders crack. |
-| **2** | **Rate Shock** | **`20%`** | `+Z(^TNX - ^TNX.shift(42))` | Bond-market 10Y yield surges compress long-duration tech multiples with a 2–6 week lag. |
-| **3** | **Credit & Semis Lead** | **`20%`** | `-0.6 * Z(log(HYG/LQD / shift(21))) - 0.4 * Z(log(SMH/QQQ / shift(21)))` | Duration-matched corporate credit & semiconductors peak ahead of broad indices. |
-| **4** | **Defensive Rotation** | **`20%`** | `+0.5 * Z(log(XLU/SPY / shift(21))) + 0.5 * Z(log(XLP/XLY / shift(21)))` | Institutional capital hides in utilities & consumer staples prior to liquidation. |
-| **5** | **Stealth Vol Bid** | **`15%`** | `+Z(log(^VIX / ^VIX.shift(21)))` | Quiet OTM put accumulation while equity prices are still near highs. |
-
-$$\text{Frag}_{\text{raw}} = \text{clip}\!\left(50 + 25 \cdot \sum_{k=1}^{5} w_k Z_k,\; 0,\; 100\right), \quad \text{Frag}_{\text{EMA5}} = \text{EMA}_5(\text{Frag}_{\text{raw}})$$
-
-### Interpretation & Invalidation Rules
-- **`< 45` (Healthy Bull):** Broad participation, tight credit, calm rates (`10.3%` OOS chance of `>= 7%` DD in 42D).
-- **`65 – 69` (Amber Warning):** Early cracks forming (`60.0%` OOS hit rate for `>= 7%` DD in next 42D when near highs).
-- **`>= 70` (`RED WARN`):** High crash fragility. **Armed window = 21 trading days.**
-- **Why You Do NOT Short Blindly on Day 1:** Across 30 years (`1996–2026`), `QQQ`/`^NDX` rallies an average of `+4.0%` over the next 21 days after a `RED WARN`.
-  - **Practical Invalidation:** `+5.0%` rally above trigger (`90%–96%` false-alarm probability).
-  - **Hard Invalidation:** `+7.0%` (`QQQ`) / `+8.0%` (`^NDX`) — `100%` historical invalidation over 30 years.
-- **Optimal Execution (`TopModel_TwoStage`):**
-  - *Stage 1 (`1–4W` Early Trim):* Step down to `50%` equity (`0%` leverage) when `Frag_EMA5 >= 70` near highs.
-  - *Stage 2 (Confirmation Exit):* Move to `0%` equity (`100%` T-Bills) once `Close < EMA-20` while `RED WARN` is armed.
+Before looking at the models, here are the simple building blocks they watch:
+- **`QQQ` / `SPY`:** Big U.S. tech stocks (`QQQ`) and the broad S&P 500 (`SPY`).
+- **`RSP` & `IWM`:** The "average" stock (`RSP`, equal-weight S&P 500) and small companies (`IWM`). When these fall while `QQQ` is still rising, it means fewer stocks are carrying the market.
+- **`SMH`:** Semiconductor / chip stocks — often lead tech stocks up and down.
+- **`^VIX` & `^VIX3M`:** The market's "fear gauge" for the next 30 days (`VIX`) vs. the next 3 months (`VIX3M`). Normally, 30-day fear is *lower* than 3-month fear. When 30-day fear jumps *higher* than 3-month fear, panic is happening right now.
+- **`^TNX`:** The 10-year U.S. Treasury interest rate. Fast jumps in interest rates often hurt tech stocks a few weeks later.
+- **`HYG`, `LQD`, & `IEF`:** Bond funds. `HYG` = riskier corporate bonds, `LQD` = safer corporate bonds, `IEF` = U.S. government Treasuries. When `HYG` drops faster than `LQD` or `IEF`, big bond investors are getting nervous.
+- **`XLY`, `XLP`, & `XLU`:** Stock sectors. `XLY` = fun/luxury spending (risk-on), `XLP` = groceries/soap (defensive), `XLU` = electric utilities (defensive). When money hides in `XLP` and `XLU`, big funds are preparing for trouble.
 
 ---
 
-## 3. Model U (`U_ZeroMA_v2` — Zero-`200D`-MA Structural Trend Resilience)
+## 1. Red Swan (`RED WARN`) — The Early Top Warning Radar
 
-**Files:** `umbl_rs/tops_engine.py`, `scripts/run_live_signals.py`
+**What it is for:**  
+Most indicators only warn you *after* stocks have already fallen. **Red Swan** watches for cracks *under the hood* while `QQQ` is still near its highs — giving you a **1 to 4 week early heads-up** that a rally is becoming hollow and fragile.
 
-### Purpose
-Replaces the legacy `SMA200`-heavy Model U (`55%` `SMA200`) with a **pure Zero-Moving-Average** structural regime score (`0%–100%`), smoothed with causal **`EMA-3`**:
+**Score:** `0` to `100` (smoothed over 5 days with an EMA so one noisy day doesn't set off false alarms). Higher = more fragile.
 
-| Component | Weight | Formula | Normalization (`0–100%`) |
+### Features & Weights
+
+| Feature | Weight | What It Watches | Plain-English Meaning |
 | :--- | :---: | :--- | :--- |
-| **Volatility-Scaled TSMOM** | **`35%`** | `0.45 * tsmom_63 + 0.55 * tsmom_126`, where `tsmom_h = log(C/C.shift(h)) / (rv63 * sqrt(h/252))` | `clip(50 + blend * 28, 0, 100)` |
-| **`126D` Donchian Position** | **`25%`** | `(Close - Low_126) / (High_126 - Low_126)` | `clip(pos * 100, 0, 100)` |
-| **Vol Term Structure & Level** | **`20%`** | `70%` `VIX/VIX3M` ratio + `30%` absolute `VIX` | Term `(1.05 - ratio)/0.20 * 100`; Level `(32 - VIX)/18 * 100` |
-| **Duration-Matched Credit** | **`20%`** | `0.5 * log(HYG/LQD 21D) + 0.5 * log(HYG/LQD 63D)` Z-scored over `252D` | `clip(50 + Z * 25, 0, 100)` |
+| **1. Breadth Divergence** | **`25%`** | `RSP / SPY` & `IWM / QQQ` over the last ~2 months (`42` days) | Are average stocks and small companies quietly falling behind big tech? |
+| **2. Interest Rate Shock** | **`20%`** | `10-Year` Treasury yield (`^TNX`) jump over ~2 months (`42` days) | Are interest rates surging fast enough to squeeze stock prices? |
+| **3. Credit & Chip Leaders** | **`20%`** | `HYG / LQD` (`60%`) & `SMH / QQQ` (`40%`) over ~1 month (`21` days) | Are corporate bonds and semiconductor leaders starting to crack? |
+| **4. Defensive Hiding** | **`20%`** | `XLU / SPY` (`50%`) & `XLP / XLY` (`50%`) over ~1 month (`21` days) | Are big funds rotating into safe utilities and groceries? |
+| **5. Stealth Fear** | **`15%`** | `VIX` creeping up over ~1 month (`21` days) | Is the fear gauge quietly rising even while stock prices look calm? |
 
-- **Hysteresis Band:** Exit `< 42%` | Buffer `42%–52%` | Re-enter `>= 52%`.
-- **Why `HYG/LQD` instead of `HYG/IEF`:** In the `2022` Fed rate-hike bear market, long-duration Treasuries (`IEF`) fell harder than high-yield (`HYG`), creating a false bullish credit signal. `HYG/LQD` matches corporate duration and eliminates Treasury-rate distortion.
-
----
-
-## 4. Model M (`M_EMA5` — Downside Cascade Hazard Probability)
-
-**Files:** `umbl_rs/tops_engine.py`, `scripts/run_live_signals.py`
-
-### Purpose
-Measures the **continuous speed and intensity of an active selloff** (`0%–100%`), telling you whether a routine dip is escalating into a forced liquidation waterfall.
-
-### 7 Stress Factors → Logistic Sigmoid → Causal `EMA-5`
-1. **Vol Term Shock:** `2.0 * max(0, (VIX/VIX3M - 0.95) / 0.15)`
-2. **VIX Surge:** `1.5 * max(0, (VIX - 20) / 10)`
-3. **Credit Spread Z-Shock:** `1.5 * max(0, -Z_50(HYG/IEF))`
-4. **Candle Outflow:** `1.5 * max(0, -CLV_EMA5)`
-5. **20-Day Range Breakdown:** `1.5 * max(0, (0.50 - Pos20) * 2)`
-6. **Trend Floor Breaks:** `+1.0 * (Close < SMA50) + 1.5 * (Close < SMA200)`
-7. **Canary Crush:** `1.5 * max(0, -Z_50(XLY/XLP))`
-
-$$M_{\text{raw}} = \frac{100}{1 + e^{-(M_{\text{sum}} - 6.5)/2}}, \qquad M_{\text{EMA5}} = \text{EMA}_5(M_{\text{raw}})$$
-
-- **Why `EMA-5` Matters:** Cuts raw `Model M` turnover in half (`8.9 -> 4.1` turns/yr), lifts 19-year Sharpe from `0.50 -> 0.67`, and prevents 1-day dead-cat bounces (like `Nov 23, 2026`) from falsely turning `dM/dt` negative.
-- **Thresholds:** `< 45%` Calm | `45%–69%` Caution (`50%` trim) | `>= 70%` Cascade Warning | `>= 85%` Mandatory Emergency Cash Exit.
+### How to Read It
+- **Under `45` (Green):** Healthy, broad rally.
+- **`65 – 69` (Yellow / Amber):** Cracks are forming under the surface — stop adding extra risk.
+- **`70+` (`RED WARN`):** High fragility. Trim risk (e.g., cut to `50%` or remove leverage) and get ready to exit to cash if price breaks below its `20`-day average (`EMA-20`).
+- **When to Ignore It (Invalidation):** If `QQQ` rallies **`+5%` to `+7%` higher** after the warning without breaking down, the warning is canceled (it was a false alarm).
 
 ---
 
-## 5. Model L (`Institutional Liquidation Tally`, `0`–`100`)
+## 2. Model U (`U_ZeroMA_v2`) — The Structural Trend Compass
 
-**Files:** `umbl_rs/tops_engine.py`, `scripts/run_live_signals.py`
+**What it is for:**  
+Tells you whether the market's bigger trend is **healthy (`Risk-On`)** or **broken (`Cash`)** — without relying on the slow 200-day moving average.
 
-A discrete `5`-pillar institutional selling checklist (**equal-weight `20` points each** — our `2008–2026` ablation proved `1/N` equal weights outperform IS-optimized weights out-of-sample because pillar leadership rotates across decades):
+**Score:** `0%` to `100%` (smoothed over 3 days with an EMA). Higher = healthier uptrend.
 
-| Pillar | Points | Condition |
+### Features & Weights
+
+| Feature | Weight | What It Watches | Plain-English Meaning |
+| :--- | :---: | :--- | :--- |
+| **1. Medium-Term Momentum** | **`35%`** | 3-month (`63`d, `45%`) & 6-month (`126`d, `55%`) price direction adjusted for volatility | Is the stock steadily trending upward relative to its normal daily swings? |
+| **2. 6-Month Price Range** | **`25%`** | Where today's price sits between its 6-month low (`0%`) and 6-month high (`100%`) | Is price trading near the top of its recent range or near the bottom? |
+| **3. Fear Curve & Level** | **`20%`** | `70%` `VIX / VIX3M` curve + `30%` `VIX` level | Is fear calm and normal, or spiked and inverted? |
+| **4. Corporate Credit Health** | **`20%`** | `HYG / LQD` trend over 1 month (`50%`) & 3 months (`50%`) | Are corporate bond investors relaxed or stressed? |
+
+### How to Read It
+- **`52%` or higher (Green):** Healthy uptrend — stay invested.
+- **`42%` to `52%` (Buffer Zone):** Hold whatever you are already doing (prevents jumping in and out every day).
+- **Below `42%` (Red):** Trend is broken — move to cash.
+
+---
+
+## 3. Model M (`M_EMA5`) — The Crash Speedometer
+
+**What it is for:**  
+Measures **how fast and violently a selloff is accelerating right now**. It tells the difference between a mild, normal pullback and a dangerous waterfall crash.
+
+**Score:** `0%` to `100%` (smoothed over 5 days with an EMA to remove jagged daily jumps). Higher = more danger.
+
+### Features & Relative Weights
+Model M adds up **7 stress signals** and converts the total into a `0%–100%` danger score:
+
+| Stress Signal | Relative Strength | Plain-English Meaning |
 | :--- | :---: | :--- |
-| **P1: Cyclical Breakdown** | `+20` | `XLY/XLP < SMA50` & `10D ret < -1.5%` |
-| **P2: Corporate Credit Stress** | `+20` | `HYG/LQD < SMA50` & `10D ret < -0.8%` |
-| **P3: Defensive Utility Flight** | `+20` | `XLU/SPY > SMA20` & `10D ret > +1.5%` |
-| **P4: Treasury Safety Bid** | `+20` | `IEF 10D ret > +1.5%` |
-| **P5: Distribution Volume** | `+20` | Target `10D Down-Volume > 1.25 * 10D Up-Volume` |
+| **1. Fear Curve Inversion** | **Highest (`2.0x`)** | Short-term fear (`VIX`) jumping above 3-month fear (`VIX3M`). |
+| **2. Trend Floor Breaks** | **High (`+1.0` + `+1.5`)** | Price falling below its 50-day average and its 200-day average. |
+| **3. High VIX Level** | **Medium (`1.5x`)** | `VIX` pushing above `20` into stressed territory. |
+| **4. Bond Credit Stress** | **Medium (`1.5x`)** | Risky corporate bonds (`HYG`) falling behind Treasuries (`IEF`). |
+| **5. Weak Daily Closes** | **Medium (`1.5x`)** | Stocks repeatedly closing near the lowest price of the day for 5 days in a row. |
+| **6. 1-Month Range Breakdown** | **Medium (`1.5x`)** | Price dropping into the bottom half of its 20-day range. |
+| **7. Consumer Spending Drop** | **Medium (`1.5x`)** | Luxury/retail stocks (`XLY`) falling sharply behind grocery/staples (`XLP`). |
 
-- **Buy/Sell Traffic Light:** `0–40` Clear | **`60` Amber (Dead-Cat Block — Do Not Buy Dips)** | **`80–100` Red (Active Liquidation — Exit to Cash)**.
-
----
-
-## 6. Model B & Model DC (Early Bottom `< +3%` + Dead-Cat Rejection)
-
-**File:** `umbl_rs/bottoms_engine.py`
-
-### Model B (`0%–100%` Capitulation Score, Fires at `>= 40%`)
-Combines `10` washout & absorption signals (`25.5` max raw points):
-- **Oversold Stretch:** `RSI-5 < 20`, `Z20 < -1.5 ATR`, `20D Pos < 15%`, `Dist200 < -5%`.
-- **Volume & VWAP Absorption:** `5D Max RVOL >= 1.25x / 1.50x`, reclaiming `Trough FR-VWAP` & `5D Flush FR-VWAP`, positive `CLV` flow.
-- **Macro Exhaustion:** `Canary Z > -0.50`, **`VIX Crest`** (`VIX < prev VIX` after `VIX > 20`, or closing `>= 5%` below intraday `^VIX_High`), and `VIX/VIX3M > 1.05` inversion.
-
-### Model DC (`Dead-Cat Bounce Gate` — ALL 4 Required to Unlock Early Buying)
-1. **`dM_EMA5 / dt <= 0.0`** — Cascade hazard is falling, not accelerating.
-2. **`Model L < 60`** — Institutional liquidation tally has cooled below 3/5 alarms.
-3. **`HYG/LQD 3D Return >= -0.20%`** — Corporate credit has stopped leaking.
-4. **`Upper Wick <= 0.35`** (and non-fade bar) — Buyers defended the close without heavy overhead supply rejection.
-
-- **Verified OOS Accuracy (`2020–2026`, `26` true troughs, `43` Dead-Cat Bounces, `Next-Open`):**
-  - Caught **`38.5%`** of true troughs within **`<= +3.0%`** (median `+2.44%` above trough; `50.0%` within `<= +5%`).
-  - **Rejected `83.7%`** of all OOS Dead-Cat Bounces (`92.7%` IS, `94.7%` in `2008`, **`100%` rejected `Nov 23, 2026`**).
+### How to Read It
+- **Under `45%` (Green):** Calm market — normal investing.
+- **`45% – 69%` (Yellow):** Choppy / stressed — cut back to `50%` and avoid leverage.
+- **`70% – 84%` (Orange):** Active selloff — get defensive / move to cash.
+- **`85%+` (Red):** Emergency waterfall — stay `100%` in cash.
 
 ---
 
-## 7. Unified Portfolio Architectures & Multi-Instrument Findings
+## 4. Model L — The Big-Money Liquidation Alarm
 
-### A) Why the **Hybrid Winner** Beats `QQQ` Buy & Hold (`scripts/run_full_backtest.py`)
-Pure Zero-MA timing (`U_ZeroMA_v2` + Two-Stage) delivered **`0.88` IS Sharpe / `-15.9%` MaxDD** (`2008–2019`) and exited `Oct 14, 2026` (`$729`), but suffered whipsaw during `2022`'s slow grinding rate-hike bear (`8.9` turns/yr). Combining **`SMA200` as the structural bear guard** with **Red Swan early exits** and **`50%` Pilot `Model B + DC` early bottoms** solved both regimes:
-- **Unlevered (`100%` / `50%` / `0%`):** Untouched OOS **`19.45%` CAGR** (vs. `17.76%` `QQQ` B&H), **`-28.70%` MaxDD** (vs. `-35.12%`), **`0.91` Sharpe** (vs. `0.66`), **`4.8` turns/yr**.
-- **With `20%` `TQQQ` Booster (ONLY when `Close > SMA200 & Frag < 55 & L < 40 & M_EMA5 < 45`):** Untouched OOS **`20.71%` CAGR**, **`-31.94%` MaxDD**, **`0.84` Sharpe** (and `15.15%` 19-year CAGR vs. `15.26%` B&H with `-17.5%` less crash!).
+**What it is for:**  
+A simple **5-item checklist** that detects whether big institutions (pension funds, hedge funds, banks) are actively dumping stocks across the board.
 
-### B) Multi-Instrument Comparison (`umbl_rs/instruments_engine.py`)
-1. **`NQ=F` (MNQ Futures) — #1 Execution Vehicle:** Highest risk-adjusted timing lift and **virtually zero overnight gap drag** (`+8` to `+19 bps` vs. `-29` to `-77 bps` for `QQQ`/`SPY`) due to 23-hour Globex liquidity. *(Note: `yfinance` continuous `NQ=F` omits dividends and reflects futures financing `r - q`, roughly `~1%/yr` below `QQQ` B&H; in live accounts, T-Bill yield on excess margin offsets financing.)*
-2. **`QQQ` ETF — #2 Execution Vehicle:** Cleanest unlevered cash-equity vehicle with high trend beta.
-3. **`SPY` & `^GSPC` (SPX):** Lower volatility and smaller timing lift than Nasdaq-100 (`^GSPC` is non-tradable cash price return, omitting `~1.6%–2.2%/yr` dividends).
-4. **Single-Stock `GOOG` (Hybrid Required):** Timing a single stock on pure own-price (`-49.5%` OOS DD) or pure macro (`-47.8%` OOS DD) fails. Combining **QQQ Macro Top/Bottom Regime + `GOOG/QQQ` Relative Strength & Idiosyncratic Breakdown Guard** cut `GOOG` OOS MaxDD from `-44.6%` → **`-27.15%`** (`16.69%–17.32%` CAGR, `0.68–0.70` Sharpe, `0.61–0.64` Calmar).
+**Score:** `0` to `100` (each of the 5 alarms is worth **an equal `20` points**).
+
+### Features & Weights
+
+| Alarm Pillar | Weight | When It Turns ON (`+20` Points) |
+| :--- | :---: | :--- |
+| **1. Cyclical Breakdown** | **`20` pts** | Consumer discretionary (`XLY`) is falling fast vs. staples (`XLP`). |
+| **2. Corporate Credit Stress** | **`20` pts** | High-yield corporate bonds (`HYG`) are falling vs. investment-grade bonds (`LQD`). |
+| **3. Utility Flight** | **`20` pts** | Investors are rushing into safe electric utilities (`XLU`) vs. the S&P 500 (`SPY`). |
+| **4. Treasury Safety Bid** | **`20` pts** | Investors are rushing into U.S. government bonds (`IEF`). |
+| **5. Heavy Selling Volume** | **`20` pts** | Over the last 10 days, down-day trading volume is `1.25x` bigger than up-day volume. |
+
+### How to Read It
+- **`0 – 40` (Clear):** Normal market — no widespread institutional dumping.
+- **`60` (Amber — Trap Zone):** Do **not** buy dips. Any green bounce here is likely a fake "Dead-Cat Bounce."
+- **`80 – 100` (Red — Liquidation):** Exit to cash and stay out until the score drops back below `60`.
+
+---
+
+## 5. Model B — The Panic & Early Bottom Detector
+
+**What it is for:**  
+Spots when selling has gone **too far, too fast**, and real buyers are finally stepping in — aiming to get you back into stocks early (near the low) instead of waiting months.
+
+**Score:** `0%` to `100%` (built from `25.5` total possible points; fires a bottom alert at **`40%+`**).
+
+### Features & Point Weights
+
+| Group | Feature | Max Points | Plain-English Meaning |
+| :--- | :--- | :---: | :--- |
+| **Oversold Stretch** | 5-Day RSI Washout (`RSI-5 < 20`) | `2.5` pts | Price has dropped relentlessly for several days straight. |
+| **Oversold Stretch** | Bottom of 20-Day Range | `2.5` pts | Price is sitting right at its 1-month low. |
+| **Oversold Stretch** | Far Below 20-Day & 200-Day Averages | `4.0` pts | Price is stretched unusually far below normal levels like a rubber band. |
+| **Buyer Absorption** | Heavy Exhaustion Volume (`RVOL >= 1.25x–1.5x`) | `2.5` pts | Big volume spike showing panic sellers finally flushing out. |
+| **Buyer Absorption** | Price Reclaims Recent Average Buyer Cost (`FR-VWAP`) | `2.0` pts | Buyers are strong enough to push price back above the average panic price. |
+| **Buyer Absorption** | Strong Intraday Close (`CLV > 0`) | `1.5` pts | Instead of closing at the lows, buyers pushed price up into the close. |
+| **Fear Peaking** | **VIX Crest** (`VIX` turns down after spiking `> 20`) | `2.5` pts | Fear has peaked and is starting to cool off. |
+| **Fear Peaking** | Extreme Fear Curve Inversion (`VIX/VIX3M > 1.05`) | `3.0` pts | Peak short-term panic is present. |
+| **Macro Stability** | Consumer Cyclicals Holding Up (`XLY/XLP`) | `2.0` pts | Riskier sectors stopped falling even while tech tested lows. |
+
+---
+
+## 6. Model DC — The Dead-Cat Bounce (Trap) Filter
+
+**What it is for:**  
+During big crashes, stocks often have violent 1-day rallies (`+5%` to `+7%`) that fool investors into buying right before the next drop. **Model DC** acts as a **safety lock** on Model B — you are only allowed to buy an early bottom if **all 4 checks pass**:
+
+| Safety Check | Requirement | Plain-English Meaning |
+| :--- | :--- | :--- |
+| **1. Danger Is Falling** | `Model M` is flat or going down (`dM <= 0`) | The crash must stop accelerating first. |
+| **2. Big-Money Selling Cooled** | `Model L < 60` | Fewer than 3 institutional liquidation alarms are firing. |
+| **3. Bonds Stabilized** | `HYG / LQD` 3-day move `>= -0.20%` | Corporate bond investors have stopped panicking. |
+| **4. No Heavy Rejection Wick** | Candle upper wick `<= 35%` | Buyers actually held the gains into the close (didn't fade back down). |
+
+---
+
+## 7. Putting It All Together: The Simple Playbook
+
+| Market Stage | What the Dashboard Shows | Simple Action |
+| :--- | :--- | :--- |
+| **1. Healthy Bull** | `Model U >= 52%`, `Model M < 45%`, `Model L <= 40`, `Red Swan < 65` | **Stay `100%` Invested** |
+| **2. Early Top Warning (`1–4W` Ahead)** | **`Red Swan >= 70`** while price is still near highs | **Trim to `50%`** (remove any leverage) |
+| **3. Confirmed Sell / Crash** | `Red Swan` armed + price drops below `EMA-20`, **OR** `Model M >= 70%`, **OR** `Model L >= 80`, **OR** `Model U < 42%` | **Move to `100%` Cash (T-Bills)** |
+| **4. Trap Bounce (Dead-Cat)** | Price jumps green, **but `Model L >= 60` or `Model DC` is CLOSED** | **Do Nothing — Stay in Cash** |
+| **5. Early Bottom Entry** | **`Model B >= 40%`** AND **`Model DC` is OPEN** (all 4 checks pass) | **Buy Back `50%` Pilot Position** |
+| **6. Full Uptrend Restored** | Price reclaims `SMA200` (or `Model U >= 52%`) with `Model L < 60` | **Scale Back to `100%` Invested** |
+
+*(For single stocks like **`GOOG`**, we use a **Hybrid** rule: follow the main market gauges above **plus** check whether `GOOG` is outperforming or breaking down relative to `QQQ`, so you stay protected if `GOOG` has bad company-specific news while the rest of the market is fine.)*
