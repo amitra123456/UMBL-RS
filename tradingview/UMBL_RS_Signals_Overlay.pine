@@ -1,0 +1,273 @@
+//@version=6
+indicator("UMBL-RS: Red Swan (4/5) & 2-Stage Green Bottoms [Overlay]", shorttitle="UMBL-RS Overlay", overlay=true, max_labels_count=500)
+
+// =============================================================================
+// 1. SELECTABLE PARAMETERS (Clean Defaults — All Tunable in Settings)
+// =============================================================================
+grp_rs  = "1. Red Swan (4/5 Day-0 Early Top)"
+rs_thresh      = input.float(70.0, "Red Swan Score Threshold", minval=50.0, maxval=90.0, step=1.0, group=grp_rs)
+rs_min_pillars = input.int(4, "Min Stressed Pillars (out of 5)", minval=1, maxval=5, group=grp_rs)
+rs_pillar_z    = input.float(0.5, "Pillar Stress Z-Threshold", minval=0.1, maxval=2.0, step=0.1, group=grp_rs)
+rs_clip_z      = input.float(2.5, "Outlier Z-Score Cap (+/-)", minval=1.5, maxval=4.0, step=0.25, group=grp_rs)
+rs_near_hi_pct = input.float(5.0, "Max % Below 63D High", minval=1.0, maxval=15.0, step=0.5, group=grp_rs)
+rs_ema_len     = input.int(5, "Red Swan EMA Smoothing", minval=1, maxval=20, group=grp_rs)
+rs_cooldown    = input.int(25, "Cooldown Bars Between Red Arrows", minval=5, maxval=60, group=grp_rs)
+
+grp_grn = "2. Green Bottoms (Yellow = Initial | Deep Green = Ultra-Clean)"
+wash_thresh    = input.float(53.3, "Washout Score Threshold (QQQ 53.3 / SPY 50.5)", minval=30.0, maxval=80.0, step=0.5, group=grp_grn)
+wash_lookback  = input.int(3, "2-Step Washout Lookback Bars", minval=1, maxval=5, group=grp_grn)
+min_dd_pct     = input.float(4.5, "Min % Pullback From 42D High", minval=2.0, maxval=15.0, step=0.5, group=grp_grn)
+vix_max_cap    = input.float(45.0, "Max VIX Panic Cap (Block >=)", minval=25.0, maxval=80.0, step=1.0, group=grp_grn)
+vix_tier1_cap  = input.float(25.0, "Full-Size VIX Cutoff (< = 100%, >= = 50% Pilot)", minval=15.0, maxval=40.0, step=1.0, group=grp_grn)
+tnx_max_21d    = input.float(0.10, "Max 10Y Yield 21D Rise When VIX >= Tier1", minval=-0.50, maxval=1.00, step=0.05, group=grp_grn)
+grn_cooldown   = input.int(20, "Cooldown Bars Between Yellow Arrows", minval=5, maxval=60, group=grp_grn)
+
+grp_uc  = "3. Ultra-Clean Bounce Confirmation (Deep Green Arrow)"
+uc_window      = input.int(7, "Confirmation Window After Yellow (Bars)", minval=2, maxval=15, group=grp_uc)
+uc_u_jump      = input.float(5.0, "Min Model U Jump (+pts)", minval=1.0, maxval=20.0, step=0.5, group=grp_uc)
+uc_u_floor     = input.float(52.0, "Min Model U Level (%)", minval=40.0, maxval=70.0, step=1.0, group=grp_uc)
+uc_rs_max      = input.float(50.0, "Max Red Swan Level (<)", minval=35.0, maxval=65.0, step=1.0, group=grp_uc)
+uc_m_drop      = input.float(10.0, "Min Model M Drop (-pts)", minval=2.0, maxval=30.0, step=1.0, group=grp_uc)
+
+grp_vis = "4. Chart Display Options"
+show_red_arr   = input.bool(true, "Show Red Swan (4/5) Down Arrows", group=grp_vis)
+show_yel_arr   = input.bool(true, "Show Initial Bottom (Yellow) Up Arrows", group=grp_vis)
+show_dgrn_arr  = input.bool(true, "Show Ultra-Clean Bounce (Deep Green) Up Arrows", group=grp_vis)
+show_tier_lbl  = input.bool(true, "Show Clean Size Tags (100% / 50% / 4/5)", group=grp_vis)
+show_ma_lines  = input.bool(false, "Show Reference EMA-20 & SMA-200", group=grp_vis)
+show_hud       = input.bool(true, "Show Live Status Table (Top-Right)", group=grp_vis)
+
+// =============================================================================
+// 2. NON-REPAINTING MACRO & CROSS-ASSET DATA (Daily Timeframe, lookahead_off)
+// =============================================================================
+f_sec(simple string sym) =>
+    request.security(sym, "D", close, gaps=barmerge.gaps_off, lookahead=barmerge.lookahead_off)
+
+vix   = nz(f_sec("CBOE:VIX"), 20.0)
+vix3m = nz(f_sec("CBOE:VIX3M"), 22.0)
+tnx   = nz(f_sec("TVC:US10Y"), 4.0)
+hyg   = nz(f_sec("AMEX:HYG"), 75.0)
+lqd   = nz(f_sec("AMEX:LQD"), 110.0)
+ief   = nz(f_sec("NASDAQ:IEF"), 95.0)
+rsp   = nz(f_sec("AMEX:RSP"), 150.0)
+iwm   = nz(f_sec("AMEX:IWM"), 200.0)
+smh   = nz(f_sec("NASDAQ:SMH"), 200.0)
+xly   = nz(f_sec("AMEX:XLY"), 180.0)
+xlp   = nz(f_sec("AMEX:XLP"), 75.0)
+xlu   = nz(f_sec("AMEX:XLU"), 70.0)
+spy   = nz(f_sec("AMEX:SPY"), 500.0)
+qqq   = nz(f_sec("NASDAQ:QQQ"), 450.0)
+
+// =============================================================================
+// 3. CAUSAL HELPER FUNCTIONS (Unconditional ta.* Calls — Pine v6 Safe)
+// =============================================================================
+f_zscore(series float src, simple int len) =>
+    float mu = ta.sma(src, len)
+    float sd = ta.stdev(src, len)
+    float z  = (not na(sd) and sd > 1e-9) ? (src - mu) / sd : 0.0
+    nz(z, 0.0)
+
+f_clip(series float x, series float lo, series float hi) =>
+    math.max(lo, math.min(hi, x))
+
+f_log_ratio_chg(series float num, series float den, simple int lb) =>
+    float r  = den > 1e-9 ? num / den : 1.0
+    float rp = nz(r[lb], r)
+    (r > 1e-9 and rp > 1e-9) ? math.log(r / rp) : 0.0
+
+// =============================================================================
+// 4. CORE REGIME MODELS: MODEL U, MODEL M (EMA-5), MODEL L (HYG/LQD)
+// =============================================================================
+ema10  = ta.ema(close, 10)
+ema20  = ta.ema(close, 20)
+sma50  = ta.sma(close, 50)
+sma200 = ta.sma(close, 200)
+ret1   = close[1] > 0 ? (close / close[1] - 1.0) : 0.0
+
+// --- Model U (U_ZeroMA_v2, EMA-3 Smoothed) ---
+rv63_raw  = ta.stdev(ret1, 63) * math.sqrt(252.0)
+rv63      = math.max(nz(rv63_raw, 0.15), 0.05)
+tsmom63   = (close[63] > 0) ? math.log(close / close[63]) / (rv63 * math.sqrt(63.0 / 252.0)) : 0.0
+tsmom126  = (close[126] > 0) ? math.log(close / close[126]) / (rv63 * math.sqrt(126.0 / 252.0)) : 0.0
+comp_ts   = f_clip(50.0 + (0.45 * tsmom63 + 0.55 * tsmom126) * 28.0, 0.0, 100.0)
+
+hi126     = ta.highest(high, 126)
+lo126     = ta.lowest(low, 126)
+comp_don  = f_clip((hi126 - lo126) > 1e-9 ? (close - lo126) / (hi126 - lo126) * 100.0 : 50.0, 0.0, 100.0)
+
+term_rat  = vix3m > 1e-9 ? vix / vix3m : 0.90
+comp_vol  = 0.70 * f_clip((1.05 - term_rat) / 0.20 * 100.0, 0.0, 100.0) + 0.30 * f_clip((32.0 - vix) / 18.0 * 100.0, 0.0, 100.0)
+
+hl_mom    = 0.5 * f_log_ratio_chg(hyg, lqd, 21) + 0.5 * f_log_ratio_chg(hyg, lqd, 63)
+comp_cred = f_clip(50.0 + f_zscore(hl_mom, 252) * 25.0, 0.0, 100.0)
+
+u_raw     = 0.35 * comp_ts + 0.25 * comp_don + 0.20 * comp_vol + 0.20 * comp_cred
+model_u   = ta.ema(u_raw, 3)
+
+// --- Model M (M_EMA5 — Downside Cascade Hazard) ---
+hyg_ief   = ief > 1e-9 ? hyg / ief : 1.0
+canary    = xlp > 1e-9 ? xly / xlp : 1.0
+hyg_ief_z = f_zscore(hyg_ief, 50)
+canary_z  = f_zscore(canary, 50)
+
+hl_rng    = math.max(high - low, 1e-9)
+clv       = ((close - low) - (high - close)) / hl_rng
+clv_ema5  = ta.ema(clv, 5)
+upper_wk  = (high - math.max(close, open)) / hl_rng
+
+hi20      = ta.highest(high, 20)
+lo20      = ta.lowest(low, 20)
+pos20     = (hi20 - lo20) > 1e-9 ? (close - lo20) / (hi20 - lo20) : 0.5
+
+m_t1  = math.max(0.0, (term_rat - 0.95) / 0.15) * 2.0 + math.max(0.0, (vix - 20.0) / 10.0) * 1.5
+m_t2  = math.max(0.0, -hyg_ief_z) * 1.5 + math.max(0.0, -clv_ema5) * 1.5
+m_t3  = math.max(0.0, (0.50 - pos20) * 2.0) * 1.5 + math.max(0.0, -canary_z) * 1.5
+m_t4  = (close < sma50 ? 1.0 : 0.0) + (close < sma200 ? 1.5 : 0.0)
+m_lin = m_t1 + m_t2 + m_t3 + m_t4
+
+m_raw     = 100.0 / (1.0 + math.exp(-(m_lin - 6.5) / 2.0))
+model_m   = ta.ema(m_raw, 5)
+dm_ema5   = model_m - nz(model_m[1], model_m)
+
+// --- Model L (5-Pillar Liquidation Tally, Equal-Weight 20 pts each, HYG/LQD) ---
+hyg_lqd   = lqd > 1e-9 ? hyg / lqd : 1.0
+util_rat  = spy > 1e-9 ? xlu / spy : 1.0
+can_sma50 = ta.sma(canary, 50)
+hl_sma50  = ta.sma(hyg_lqd, 50)
+ut_sma20  = ta.sma(util_rat, 20)
+
+dn_v_10   = math.sum(ret1 < 0.0 ? volume : 0.0, 10)
+up_v_10   = math.sum(ret1 > 0.0 ? volume : 0.0, 10)
+
+l_p1 = (canary < can_sma50 and nz(canary[10]) > 0 and (canary / canary[10] - 1.0) < -0.015) ? 20.0 : 0.0
+l_p2 = (hyg_lqd < hl_sma50 and nz(hyg_lqd[10]) > 0 and (hyg_lqd / hyg_lqd[10] - 1.0) < -0.008) ? 20.0 : 0.0
+l_p3 = (util_rat > ut_sma20 and nz(util_rat[10]) > 0 and (util_rat / util_rat[10] - 1.0) > 0.015) ? 20.0 : 0.0
+l_p4 = (nz(ief[10]) > 0 and (ief / ief[10] - 1.0) > 0.015) ? 20.0 : 0.0
+l_p5 = (dn_v_10 > up_v_10 * 1.25) ? 20.0 : 0.0
+model_l = l_p1 + l_p2 + l_p3 + l_p4 + l_p5
+
+// =============================================================================
+// 5. RED SWAN (4/5 DAY-0 BROAD-STRESS EARLY TOP)
+// =============================================================================
+p1_br  = f_clip(-0.5 * f_zscore(f_log_ratio_chg(rsp, spy, 42), 252) - 0.5 * f_zscore(f_log_ratio_chg(iwm, qqq, 42), 252), -rs_clip_z, rs_clip_z)
+p2_rt  = f_clip(f_zscore(tnx - nz(tnx[42], tnx), 252), -rs_clip_z, rs_clip_z)
+p3_cr  = f_clip(-0.6 * f_zscore(f_log_ratio_chg(hyg, lqd, 21), 252) - 0.4 * f_zscore(f_log_ratio_chg(smh, qqq, 21), 252), -rs_clip_z, rs_clip_z)
+p4_df  = f_clip(0.5 * f_zscore(f_log_ratio_chg(xlu, spy, 21), 252) + 0.5 * f_zscore(f_log_ratio_chg(xlp, xly, 21), 252), -rs_clip_z, rs_clip_z)
+p5_vx  = f_clip(f_zscore((vix > 0 and nz(vix[21]) > 0) ? math.log(vix / vix[21]) : 0.0, 252), -rs_clip_z, rs_clip_z)
+
+rs_pillars = (p1_br >= rs_pillar_z ? 1 : 0) + (p2_rt >= rs_pillar_z ? 1 : 0) + (p3_cr >= rs_pillar_z ? 1 : 0) + (p4_df >= rs_pillar_z ? 1 : 0) + (p5_vx >= rs_pillar_z ? 1 : 0)
+rs_raw     = f_clip(50.0 + (0.25 * p1_br + 0.20 * p2_rt + 0.20 * p3_cr + 0.20 * p4_df + 0.15 * p5_vx) * 25.0, 0.0, 100.0)
+red_swan   = ta.ema(rs_raw, rs_ema_len)
+
+hi63       = ta.highest(close, 63)
+near_high  = hi63 > 0 and (close / hi63 - 1.0) >= -(rs_near_hi_pct / 100.0)
+rs_cond    = near_high and (red_swan >= rs_thresh) and (rs_pillars >= rs_min_pillars)
+
+// =============================================================================
+// 6. UPGRADED 2-STEP GREEN BOTTOM (YELLOW = INITIAL | DEEP GREEN = ULTRA-CLEAN)
+// =============================================================================
+rsi5       = nz(ta.rsi(close, 5), 50.0)
+atr14      = math.max(nz(ta.atr(14), 1.0), 1e-9)
+z20        = (close - ema20) / atr14
+vol_ma20   = math.max(nz(ta.sma(volume, 20), 1.0), 1.0)
+rvol20     = volume / vol_ma20
+rvol_max5  = ta.highest(rvol20, 5)
+
+// Fixed-range 5-day flush VWAP proxy
+tp_bar     = (high + low + close) / 3.0
+pv5        = math.sum(tp_bar * volume, 5)
+v5         = math.max(math.sum(volume, 5), 1.0)
+fr_vwap5   = pv5 / v5
+
+r_rsi5     = f_clip((25.0 - rsi5) / 20.0, 0.0, 1.0)
+r_z20      = f_clip((-z20 - 1.0) / 1.5, 0.0, 1.0)
+r_pos20    = f_clip((0.25 - pos20) / 0.25, 0.0, 1.0)
+r_exh_vol  = f_clip((rvol_max5 - 1.15) / 0.60, 0.0, 1.0)
+r_frvwap   = close >= fr_vwap5 * 0.998 ? 1.0 : 0.0
+
+// IS-learned fast reversal washout score (0..100)
+wash_score = (0.270 * r_rsi5 + 0.255 * r_exh_vol + 0.245 * r_z20 + 0.197 * r_pos20 + 0.033 * r_frvwap) * 100.0
+wash_recent = ta.highest(wash_score, wash_lookback) >= wash_thresh
+
+hi42       = ta.highest(close, 42)
+in_dd      = hi42 > 0 and (close / hi42 - 1.0) <= -(min_dd_pct / 100.0)
+
+// Dead-Cat Bounce Gate (Model DC) + Macro Safety Guards
+cred_3d    = nz(hyg_lqd[3]) > 0 ? (hyg_lqd / hyg_lqd[3] - 1.0) * 100.0 : 0.0
+dc_cleared = (dm_ema5 <= 0.0) and (model_l < 60.0) and (cred_3d >= -0.20) and (upper_wk <= 0.35)
+tnx_21d    = tnx - nz(tnx[21], tnx)
+macro_ok   = (vix < vix_max_cap) and ((vix < vix_tier1_cap) or (tnx_21d <= tnx_max_21d))
+
+yel_cond   = in_dd and wash_recent and dc_cleared and (close >= open) and macro_ok
+
+// =============================================================================
+// 7. FIRST-FIRE STATE TRACKER (ZERO SUCCESSIVE ARROWS!) + ULTRA-CLEAN TRACKER
+// =============================================================================
+var int   last_red_bar  = -9999
+var int   last_yel_bar  = -9999
+var float yel_u0        = na
+var float yel_m0        = na
+var bool  uc_fired_cur  = false
+
+red_fire = rs_cond and (bar_index - last_red_bar >= rs_cooldown)
+if red_fire
+    last_red_bar := bar_index
+
+yel_fire = yel_cond and (bar_index - last_yel_bar >= grn_cooldown)
+if yel_fire
+    last_yel_bar := bar_index
+    yel_u0       := model_u
+    yel_m0       := model_m
+    uc_fired_cur := false
+
+// Deep Green Ultra-Clean Confirmation: fires ONCE within uc_window bars after Yellow
+bars_since_yel = bar_index - last_yel_bar
+uc_eligible    = (bars_since_yel >= 1) and (bars_since_yel <= uc_window) and (not uc_fired_cur) and (not na(yel_u0))
+uc_cond        = uc_eligible and ((model_u - yel_u0) >= uc_u_jump) and (model_u >= uc_u_floor) and (red_swan < uc_rs_max) and ((model_m - yel_m0) <= -uc_m_drop)
+if uc_cond
+    uc_fired_cur := true
+
+// =============================================================================
+// 8. CLEAN PLOTS, ARROWS & OPTIONAL HUD TABLE
+// =============================================================================
+plot(show_ma_lines ? ema20 : na, "EMA 20", color=color.new(#f0883e, 35), linewidth=1)
+plot(show_ma_lines ? sma200 : na, "SMA 200", color=color.new(#8b949e, 35), linewidth=2)
+
+plotshape(show_red_arr and red_fire, title="Red Swan 4/5 Top", style=shape.triangledown, location=location.abovebar, color=color.new(#ff3b30, 0), size=size.normal)
+plotshape(show_yel_arr and yel_fire, title="Initial Bottom (Yellow)", style=shape.triangleup, location=location.belowbar, color=color.new(#ffd60a, 0), size=size.normal)
+plotshape(show_dgrn_arr and uc_cond, title="Ultra-Clean Bounce (Deep Green)", style=shape.triangleup, location=location.belowbar, color=color.new(#008000, 0), size=size.large)
+
+if show_tier_lbl and show_red_arr and red_fire
+    label.new(bar_index, high, "RS " + str.tostring(rs_pillars) + "/5", style=label.style_label_down, color=color.new(#ff3b30, 15), textcolor=color.white, size=size.tiny)
+
+if show_tier_lbl and show_yel_arr and yel_fire
+    string sz_txt = vix < vix_tier1_cap ? "BUY 100%" : "PILOT 50%"
+    label.new(bar_index, low, sz_txt, style=label.style_label_up, color=color.new(#ffd60a, 10), textcolor=color.black, size=size.tiny)
+
+if show_tier_lbl and show_dgrn_arr and uc_cond
+    label.new(bar_index, low, "SURE", style=label.style_label_up, color=color.new(#006400, 10), textcolor=color.white, size=size.tiny)
+
+// Compact Top-Right Live Status HUD
+var table hud = table.new(position.top_right, 2, 7, bgcolor=color.new(#0d1117, 15), border_color=color.new(#30363d, 0), border_width=1)
+if show_hud and barstate.islast
+    table.cell(hud, 0, 0, "UMBL-RS Live", text_color=color.white, text_size=size.small, bgcolor=color.new(#161b22, 0))
+    table.cell(hud, 1, 0, syminfo.ticker, text_color=color.new(#58a6ff, 0), text_size=size.small, bgcolor=color.new(#161b22, 0))
+    table.cell(hud, 0, 1, "Red Swan", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 1, str.tostring(red_swan, "#.1") + " (" + str.tostring(rs_pillars) + "/5)", text_color=red_swan >= rs_thresh and rs_pillars >= rs_min_pillars ? color.red : color.white, text_size=size.tiny)
+    table.cell(hud, 0, 2, "Model U", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 2, str.tostring(model_u, "#.1") + "%", text_color=model_u >= 52 ? color.lime : (model_u < 42 ? color.red : color.yellow), text_size=size.tiny)
+    table.cell(hud, 0, 3, "Model M", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 3, str.tostring(model_m, "#.1") + "%", text_color=model_m >= 70 ? color.red : (model_m < 45 ? color.lime : color.yellow), text_size=size.tiny)
+    table.cell(hud, 0, 4, "Model L", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 4, str.tostring(model_l, "#") + "/100", text_color=model_l >= 80 ? color.red : (model_l >= 60 ? color.orange : color.lime), text_size=size.tiny)
+    table.cell(hud, 0, 5, "VIX / TNX21", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 5, str.tostring(vix, "#.1") + " / " + str.tostring(tnx_21d, "+#.2"), text_color=color.white, text_size=size.tiny)
+    table.cell(hud, 0, 6, "DC Gate", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 6, dc_cleared ? "OPEN" : "CLOSED", text_color=dc_cleared ? color.lime : color.red, text_size=size.tiny)
+
+// =============================================================================
+// 9. TRADINGVIEW ALERTS
+// =============================================================================
+alertcondition(red_fire, title="UMBL-RS: Red Swan 4/5 Top", message="UMBL-RS Red Swan 4/5 Top fired on {{ticker}} at {{close}}")
+alertcondition(yel_fire, title="UMBL-RS: Initial Yellow Bottom", message="UMBL-RS Initial Yellow Bottom fired on {{ticker}} at {{close}}")
+alertcondition(uc_cond, title="UMBL-RS: Ultra-Clean Deep Green Bounce", message="UMBL-RS Ultra-Clean Deep Green Bounce confirmed on {{ticker}} at {{close}}")
