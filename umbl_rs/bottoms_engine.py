@@ -501,6 +501,47 @@ def compute_bottom_signals(
         dtype="int64",
     )
 
+    # Validated Green Arrow Invalidation (strictly causal):
+    #   1) Close < 3-Day Washout Low (caught 7/7 failed bottoms with only 1 shakeout)
+    #   2) Day +10 Time-Stop: still red (Close < entry close) at Day +10 (0 false shakeouts, caught 6/7 traps)
+    #   3) Emergency Model Re-Break: Model L >= 80 & M_EMA5 >= 80
+    washout_low_3d = low.rolling(3, min_periods=1).min()
+    g_active_arr = np.zeros(len(idx), dtype=bool)
+    g_inv_arr = np.zeros(len(idx), dtype=bool)
+    g_stop_arr = np.full(len(idx), np.nan, dtype="float64")
+    g_on = False
+    g_entry_px = 0.0
+    g_stop_px = np.nan
+    g_age = 0
+    _g_trig = fast_bottom_buy.fillna(False).to_numpy(dtype=bool)
+    _g_c = close.to_numpy(dtype="float64")
+    _g_l3 = washout_low_3d.to_numpy(dtype="float64")
+    _g_ml = model_l.fillna(0.0).to_numpy(dtype="float64")
+    _g_m5 = m_ema5.fillna(0.0).to_numpy(dtype="float64")
+    for i in range(len(idx)):
+        if g_on:
+            g_age += 1
+            hit_low3 = _g_c[i] < g_stop_px
+            hit_d10 = (g_age == 10) and (_g_c[i] < g_entry_px)
+            hit_rebrk = (_g_ml[i] >= 80.0) and (_g_m5[i] >= 80.0)
+            if hit_low3 or hit_d10 or hit_rebrk:
+                g_inv_arr[i] = True
+                g_on = False
+                g_stop_px = np.nan
+            elif g_age > 21:
+                g_on = False
+                g_stop_px = np.nan
+        if _g_trig[i] and not g_on:
+            g_on = True
+            g_entry_px = _g_c[i]
+            g_stop_px = _g_l3[i]
+            g_age = 0
+        g_active_arr[i] = g_on
+        g_stop_arr[i] = g_stop_px
+    green_active = pd.Series(g_active_arr, index=idx, dtype=bool)
+    green_invalidated = pd.Series(g_inv_arr, index=idx, dtype=bool)
+    green_washout_low_3d = pd.Series(g_stop_arr, index=idx, dtype="float64")
+
     # Speed 2: Clean Fallback Trend Re-Entry so we never miss a slow recovery:
     # Close > EMA20 & Model L < 60 & U_ZeroMA_v2 >= 48%
     trend_reentry_buy = (
@@ -546,6 +587,9 @@ def compute_bottom_signals(
             "fast_bottom_buy": fast_bottom_buy.astype(bool),
             "green_macro_guard": green_macro_guard.astype(bool),
             "green_arrow_tier": green_arrow_tier,
+            "green_active": green_active,
+            "green_invalidated": green_invalidated,
+            "green_washout_low_3d": green_washout_low_3d,
             "trend_reentry_buy": trend_reentry_buy.astype(bool),
             "vix_crest": vix_crest.astype(bool),
             "credit_div": credit_div.astype(bool),

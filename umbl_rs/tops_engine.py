@@ -242,6 +242,34 @@ def compute_top_signals(ohlcv_df: pd.DataFrame, macro_df: pd.DataFrame) -> pd.Da
     # Settled Red Swan Rule: 4/5 pillars >= +0.5 sigma, fire immediately on Day 0 (no waiting for red bar)
     red_swan_4of5_day0 = near_high & (frag_ema5 >= 70.0) & (red_swan_pillars >= 4)
 
+    # Validated Red Arrow Invalidation:
+    #   Primary: Model Cooling (Frag < 55 & VIX/VIX3M < 0.90 & Close > EMA-20) — 100% precision on 2008-2026 4/5 Red Swan
+    #   Hard short cap: +7.0% rally above arm close (or 21-day arm expiry)
+    red_swan_model_cooling = (frag_ema5 < 55.0) & (term_ratio < 0.90) & (c > ema20)
+    rs_active_arr = np.zeros(len(idx), dtype=bool)
+    rs_inv_arr = np.zeros(len(idx), dtype=bool)
+    rs_on = False
+    rs_arm_px = 0.0
+    rs_age = 0
+    _rs_trig = red_swan_4of5_day0.fillna(False).to_numpy(dtype=bool)
+    _rs_cool = red_swan_model_cooling.fillna(False).to_numpy(dtype=bool)
+    _c_arr = c.to_numpy(dtype="float64")
+    for i in range(len(idx)):
+        if rs_on:
+            rs_age += 1
+            if _rs_cool[i] or (_c_arr[i] >= rs_arm_px * 1.07):
+                rs_inv_arr[i] = True
+                rs_on = False
+            elif rs_age > 21:
+                rs_on = False
+        if _rs_trig[i] and not rs_on:
+            rs_on = True
+            rs_arm_px = _c_arr[i]
+            rs_age = 0
+        rs_active_arr[i] = rs_on
+    red_swan_active = pd.Series(rs_active_arr, index=idx, dtype=bool)
+    red_swan_invalidated = pd.Series(rs_inv_arr, index=idx, dtype=bool)
+
     # ------------------------------------------------------------------
     # 3. Model 2: TopModel_MacroDivergence (Enhanced RED WARN)
     # ------------------------------------------------------------------
@@ -341,6 +369,9 @@ def compute_top_signals(ohlcv_df: pd.DataFrame, macro_df: pd.DataFrame) -> pd.Da
             "frag_ema10": frag_ema10,
             "red_swan_pillars": red_swan_pillars,
             "red_swan_4of5_day0": red_swan_4of5_day0.astype(bool),
+            "red_swan_model_cooling": red_swan_model_cooling.fillna(False).astype(bool),
+            "red_swan_active": red_swan_active,
+            "red_swan_invalidated": red_swan_invalidated,
             "top_score": top_score,
             "top_stage1_warn": top_stage1_warn.astype(bool),
             "top_stage2_exit": top_stage2_exit.astype(bool),

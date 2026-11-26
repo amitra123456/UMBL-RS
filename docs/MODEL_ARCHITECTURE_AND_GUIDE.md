@@ -40,7 +40,9 @@ Most indicators only warn you *after* stocks have already fallen. **Red Swan** w
 - **`65 – 69` (Yellow / Amber):** Cracks are forming under the surface — stop adding extra risk.
 - **`70+` with `3 of 5` Pillars Stressed:** Early heads-up that fragility is spreading.
 - **`70+` with `4 of 5` Pillars Stressed (`RED SWAN` — Fire on Day `0`):** High-conviction broad market stress. **Act immediately on Day `0`** (do not wait for a red bar — testing showed waiting costs exit price). Trim risk right away and move to cash on confirmation.
-- **When to Ignore It (Invalidation):** If `QQQ` rallies **`+5%` to `+7%` higher** after the warning without breaking down, the warning is canceled (it was a false alarm).
+- **When to Cancel It (Validated Invalidation):**
+  - **Primary Cancellation (`Model Cooling`):** Cancel the Red Swan warning if **`Fragility < 55`**, **`VIX / VIX3M < 0.90`**, **and `Close > EMA-20`** (cancels false alarms without shaking you out of real crashes).
+  - **Hard Risk Cap (if shorting):** `+5%` to `+7%` rally above the trigger close.
 
 ---
 
@@ -160,10 +162,15 @@ During big crashes, stocks often have violent 1-day rallies (`+5%` to `+7%`) tha
 - **Tier 1 — Full Green Arrow (`100%` Buy):** `VIX < 25` *(calm bull-pullback bottom)*.
 - **Tier 2 — Pilot Green Arrow (`50%` Buy):** `25 <= VIX < 45` **and** `^TNX 21D <= +0.10` *(high-fear V-bottom with easing bond yields)* — **10-Day Fail-Safe:** if the trade is still red at Day `+10`, exit.
 
-### How to Tell Within `5` Days If the Bounce Is Real ("Surety Clues")
-Once a Green Arrow fires, watch **`Model U`**, **`Red Swan`**, and **`Model M`** over the next **5 trading days**:
-- **High-Confidence Runaway Bounce:** **`Model U` jumps `>= +5` points** (clearing `52%`), **`Red Swan` drops below `50`**, and **`Model M` drops by `>= 10` points** → hold full size.
-- **Choppy / Retest Risk:** `Model U` stays stuck flat below `50%`, `Red Swan` creeps back up above `50`, and `Model M` stays above `40%` → tighten stops or keep size at `50%`.
+**Validated Green Arrow Invalidation (When to Exit a Failed Bottom):**
+1. **Price Floor Break (Primary Stop):** **`Close < 3-Day Washout Low`** (breaks below the panic low of the 3-day washout window).
+2. **Day `+10` Time-Stop:** If the trade is **still red (below entry price) at Day `+10`**, exit immediately.
+3. **Emergency Model Re-Break:** `Model L >= 80` **and** `Model M >= 80%`.
+
+### Soft Caution Check at Day `+5` ("Bounce Surety Clues")
+*(Use as a sizing/caution clue — not a hard stop on its own)*:
+- **High-Confidence Runaway Bounce:** By Day `+5`, **`Model U` jumps `>= +5` points** (clearing `52%`), **`Red Swan` drops below `50`**, and **`Model M` drops by `>= 10` points** → hold full size.
+- **Choppy / Retest Caution:** If `Model U` stays flat below `50%` and `Red Swan` creeps above `50`, keep size trimmed to `50%` and respect the `3-Day Washout Low` / `Day +10` stops above.
 
 ---
 

@@ -205,7 +205,23 @@ def compute_symbol_umb_v2(symbol: str, px_df: pd.DataFrame, macro_df: pd.DataFra
     frag_ema10 = frag_raw.ewm(span=10, adjust=False).mean()
     dd63 = c / c.rolling(63, min_periods=20).max().replace(0, np.nan) - 1.0
     red_swan_4of5_day0 = (dd63 >= -0.05) & (frag_ema5 >= 70.0) & (frag_pillars >= 4)
-    red_warn_armed = red_swan_4of5_day0.rolling(21, min_periods=1).max() >= 1
+    red_swan_model_cooling = (frag_ema5 < 55.0) & (term_ratio < 0.90) & (c > ema20)
+    # Causal Red Swan Active / Invalidated tracker (cancels on Model Cooling or +7% hard cap)
+    rs_on_arr, rs_inv_arr = np.zeros(len(c), dtype=bool), np.zeros(len(c), dtype=bool)
+    rs_on, rs_px, rs_age = False, 0.0, 0
+    for i in range(len(c)):
+        if rs_on:
+            rs_age += 1
+            if bool(red_swan_model_cooling.iloc[i]) or (float(c.iloc[i]) >= rs_px * 1.07):
+                rs_inv_arr[i] = True
+                rs_on = False
+            elif rs_age > 21:
+                rs_on = False
+        if bool(red_swan_4of5_day0.iloc[i]) and not rs_on:
+            rs_on, rs_px, rs_age = True, float(c.iloc[i]), 0
+        rs_on_arr[i] = rs_on
+    red_warn_armed = pd.Series(rs_on_arr, index=c.index, dtype=bool)
+    red_swan_invalidated = pd.Series(rs_inv_arr, index=c.index, dtype=bool)
 
     # ---------------------------------------------------------
     # 6. Model DC (Dead-Cat Bounce Gate) & Upgraded Green Arrow Macro Guards
@@ -220,6 +236,23 @@ def compute_symbol_umb_v2(symbol: str, px_df: pd.DataFrame, macro_df: pd.DataFra
         index=c.index,
         dtype=int,
     )
+    # Causal Green Arrow Invalidation: Close < 3D Washout Low OR Day+10 Time-Stop (still red) OR Model Re-Break
+    low_3d = l.rolling(3, min_periods=1).min()
+    g_on_arr, g_inv_arr = np.zeros(len(c), dtype=bool), np.zeros(len(c), dtype=bool)
+    g_on, g_px, g_stop, g_age = False, 0.0, 0.0, 0
+    for i in range(len(c)):
+        if g_on:
+            g_age += 1
+            if (float(c.iloc[i]) < g_stop) or (g_age == 10 and float(c.iloc[i]) < g_px) or (int(model_l.iloc[i]) >= 80 and float(model_m.iloc[i]) >= 80.0):
+                g_inv_arr[i] = True
+                g_on = False
+            elif g_age > 21:
+                g_on = False
+        if bool(green_bottom_fire.iloc[i]) and not g_on:
+            g_on, g_px, g_stop, g_age = True, float(c.iloc[i]), float(low_3d.iloc[i]), 0
+        g_on_arr[i] = g_on
+    green_active = pd.Series(g_on_arr, index=c.index, dtype=bool)
+    green_invalidated = pd.Series(g_inv_arr, index=c.index, dtype=bool)
 
     out = pd.DataFrame({
         "Close": c,
@@ -236,10 +269,13 @@ def compute_symbol_umb_v2(symbol: str, px_df: pd.DataFrame, macro_df: pd.DataFra
         "Frag_EMA10": frag_ema10,
         "Frag_Pillars": frag_pillars,
         "RedSwan_4of5_Day0": red_swan_4of5_day0,
+        "RedSwan_Invalidated": red_swan_invalidated,
         "RedWarn_Armed": red_warn_armed,
         "DC_Cleared": dc_cleared,
         "Green_Macro_Guard": green_macro_guard,
         "Green_Arrow_Tier": green_arrow_tier,
+        "Green_Active": green_active,
+        "Green_Invalidated": green_invalidated,
         "VIX": vix,
         "VIX_3M": term_ratio,
         "Cred3D": cred_3d,
@@ -318,10 +354,13 @@ def compute_umb_scores(symbols=None, days: int = 7):
             "frag_ema10": round(float(last["Frag_EMA10"]), 2),
             "frag_pillars": int(last["Frag_Pillars"]),
             "red_swan_4of5_day0": bool(last["RedSwan_4of5_Day0"]),
+            "red_swan_invalidated": bool(last["RedSwan_Invalidated"]),
             "red_warn_armed": bool(last["RedWarn_Armed"]),
             "dc_cleared": bool(last["DC_Cleared"]),
             "green_macro_guard": bool(last["Green_Macro_Guard"]),
             "green_arrow_tier": int(last["Green_Arrow_Tier"]),
+            "green_active": bool(last["Green_Active"]),
+            "green_invalidated": bool(last["Green_Invalidated"]),
             "regime": st_last,
             "posture": pos_last,
         }
