@@ -4,17 +4,18 @@
 1. **"Is the market getting fragile and close to a top?"** *(Time to reduce risk or move to cash)*
 2. **"Is a selloff truly over, or is this bounce a trap?"** *(Time to get back into stocks)*
 
-Think of it like a **car dashboard** with 6 gauges — each one watches a different part of the market (breadth, bonds, fear, volume, and price trend) and gives you a simple **`0` to `100`** score.
+Think of it like a **car dashboard** with **7 gauges** — each one watches a different part of the market (breadth, bonds, fear, volume, price trend, and breakout structure) and gives you simple, rule-based arrows.
 
-> **Read the Full Beginner's Guide:** See [`docs/MODEL_ARCHITECTURE_AND_GUIDE.md`](docs/MODEL_ARCHITECTURE_AND_GUIDE.md) for a plain-English walkthrough of every model, what each ingredient means, and its exact weight.
+> **Read the Full Beginner's Guide:** See [`docs/MODEL_ARCHITECTURE_AND_GUIDE.md`](docs/MODEL_ARCHITECTURE_AND_GUIDE.md) for a plain-English walkthrough of every model, what each ingredient means, its exact weight, and the step-by-step `QQQ` entry/exit playbook.
 
 ---
 
-## The 6 Models at a Glance
+## The 7 Models at a Glance
 
 | Model | Nickname | What It Is For |
 | :--- | :--- | :--- |
-| **Red Swan (`RED WARN`)** | *The Weather Radar* | Warns **1 to 4 weeks early** when the market looks fine on the surface but is cracking underneath. |
+| **Red Swan (`RS 4/5`)** | *The Weather Radar* | Warns **1 to 4 weeks early** when the market looks fine on the surface but is cracking underneath (Red Thin Down Arrow). |
+| **Stage 2 Cascade (`CASCADE`)** | *The Waterfall Brake* | Catches fast growth-scare / flight-to-safety drops (`Model L >= 80`, `Model M >= 30` rising, `Close < EMA-20`) where rising-rate Red Swan stays quiet (Orange Thin Down Arrow). |
 | **Model U** | *The Trend Compass* | Tells you whether the overall market trend is healthy (`Green`) or broken (`Red`) — **without** relying on the slow 200-day average. |
 | **Model M** | *The Crash Speedometer* | Measures how fast a selloff is accelerating right now (calm dip vs. full waterfall). |
 | **Model L** | *The Big-Money Exit Alarm* | Counts how many signs of heavy institutional selling are flashing at the same time (`0` to `100`). |

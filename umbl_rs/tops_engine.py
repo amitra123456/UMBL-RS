@@ -362,6 +362,19 @@ def compute_top_signals(ohlcv_df: pd.DataFrame, macro_df: pd.DataFrame) -> pd.Da
         top_stage1_warn, top_stage2_exit, clear_stage2, clear_stage1, binary=True
     )
 
+    # Stage 2 Cascade Exit (Orange Down Arrow: catches fast flight-to-safety waterfalls
+    # where Red Swan stays silent because 10Y yields fall, e.g., Aug 2024 & Feb 2025)
+    hi42 = c.rolling(42, min_periods=10).max()
+    dd42 = c / hi42.replace(0, np.nan) - 1.0
+    dm_ema5 = m_ema5.diff().fillna(0.0)
+    stage2_cascade_exit = (
+        (model_l >= 80.0)
+        & (m_ema5 >= 30.0)
+        & (dm_ema5 > 0.0)
+        & (c < ema20)
+        & (dd42 >= -0.10)
+    ).fillna(False)
+
     out = pd.DataFrame(
         {
             # Required exports
@@ -372,6 +385,7 @@ def compute_top_signals(ohlcv_df: pd.DataFrame, macro_df: pd.DataFrame) -> pd.Da
             "red_swan_model_cooling": red_swan_model_cooling.fillna(False).astype(bool),
             "red_swan_active": red_swan_active,
             "red_swan_invalidated": red_swan_invalidated,
+            "stage2_cascade_exit": stage2_cascade_exit.astype(bool),
             "top_score": top_score,
             "top_stage1_warn": top_stage1_warn.astype(bool),
             "top_stage2_exit": top_stage2_exit.astype(bool),

@@ -44,6 +44,19 @@ Most indicators only warn you *after* stocks have already fallen. **Red Swan** w
   - **Primary Cancellation (`Model Cooling`):** Cancel the Red Swan warning if **`Fragility < 55`**, **`VIX / VIX3M < 0.90`**, **and `Close > EMA-20`** (cancels false alarms without shaking you out of real crashes).
   - **Hard Risk Cap (if shorting):** `+5%` to `+7%` rally above the trigger close.
 
+### 1B. Stage 2 Cascade Exit (`CASCADE` — Orange Thin Down Arrow)
+**What it is for:**  
+**Red Swan (`4/5`)** catches slow, rising-rate tops *before* a selloff begins. However, during sudden growth scares or carry-trade shocks (like **July/August 2024** or **February 2025**), 10-year Treasury yields *fall* instead of rise, which keeps Red Swan quiet. **Stage 2 Cascade Exit** fills that exact gap by firing as soon as institutional selling and downside speed erupt together.
+
+**Trigger Rules (All 5 Must Pass):**
+- **`Model L >= 80`** (at least 4 of 5 institutional liquidation alarms firing).
+- **`Model M >= 30`** **and rising** (`dM > 0`, meaning downside momentum is actively accelerating).
+- **`Close < EMA-20`** (price has broken below its short-term trend floor).
+- **Within `10%` of the `42`-Day High** (prevents firing late after a crash has already bottomed).
+- **Non-overlapping:** Skips firing if a Red Swan arrow already fired within the last `15` trading days (`25`-bar cooldown).
+
+**How to Use It:** Treat it as a **defensive exit to Cash** (not a naked short) — if it turns out to be a quick V-bottom, let the Yellow, Cyan, or Blue re-entry arrows bring you right back in.
+
 ---
 
 ## 2. Model U (`U_ZeroMA_v2`) — The Structural Trend Compass
@@ -174,15 +187,32 @@ During big crashes, stocks often have violent 1-day rallies (`+5%` to `+7%`) tha
 
 ---
 
-## 7. Putting It All Together: The Simple Playbook
+## 7. Model S — Structural Re-Entry Guide (`Trendline 50%` + `BOS / CHoCH 100%`)
 
-| Market Stage | What the Dashboard Shows | Simple Action |
+**What it is for:**  
+Sometimes you get stopped out of a bottom trade (or exit on a Red/Orange arrow) and the market never creates another panic washout before turning back up. **Model S** gives you a clean, strictly rule-based way to re-enter without chasing — using two complementary price-structure triggers gated by the same **Macro Safety Guard (`Model L < 60` AND `Model M < 55`)**:
+
+| Step | Chart Signal | Rule (100% Causal — Zero Lookahead) | Position Action |
+| :--- | :--- | :--- | :--- |
+| **Step 1 — Early Re-Entry** | **Cyan Thin Up Arrow (`TL 50%`)** | Price closes above a **causal descending trendline** drawn across the last two confirmed Lower-High swing peaks (`left=5, right=3` bars) + **Macro OK** (`L < 60`, `M < 55`). | Enter **`50%` Pilot** out of a downward channel |
+| **Step 2 — Full Confirmation** | **Blue Thin Up Arrow (`BOS 100%`)** | Price closes above the last confirmed horizontal swing high (**Bullish `BOS / CHoCH`**, `left=3, right=2` bars) while already in a `50%` Pilot + **Macro OK**. | **Scale `50%` → `100%` Long** |
+
+*(Strict causality rule: a swing peak at bar `t` is only allowed to be used starting at bar `t + right`, so the auto-drawn trendline and re-entry arrows never repaint or peek into the future.)*
+
+---
+
+## 8. Putting It All Together: The `QQQ` Entry & Exit Playbook
+
+Always evaluate signals at **Daily Close** (or execute at **Next-Day Open**). On the TradingView overlay (`UMBL_RS_Signals_Overlay.pine`), every arrow also draws a **short horizontal price marker directly on the signal candle** showing the exact trigger level:
+
+| Chart Signal | What It Means | Simple Action |
 | :--- | :--- | :--- |
-| **1. Healthy Bull** | `Model U >= 52%`, `Model M < 45%`, `Model L <= 40`, `Red Swan < 65` | **Stay `100%` Invested** |
-| **2. Early Top Warning (`1–4W` Ahead)** | **`Red Swan >= 70`** while price is still near highs | **Trim to `50%`** (remove any leverage) |
-| **3. Confirmed Sell / Crash** | `Red Swan` armed + price drops below `EMA-20`, **OR** `Model M >= 70%`, **OR** `Model L >= 80`, **OR** `Model U < 42%` | **Move to `100%` Cash (T-Bills)** |
-| **4. Trap Bounce (Dead-Cat)** | Price jumps green, **but `Model L >= 60` or `Model DC` is CLOSED** | **Do Nothing — Stay in Cash** |
-| **5. Early Bottom Entry** | **`Model B >= 40%`** AND **`Model DC` is OPEN** (all 4 checks pass) | **Buy Back `50%` Pilot Position** |
-| **6. Full Uptrend Restored** | Price reclaims `SMA200` (or `Model U >= 52%`) with `Model L < 60` | **Scale Back to `100%` Invested** |
+| **Red Thin Down Arrow (`RS 4/5`)** | Broad underlying stress near highs (`4/5` pillars) | **Exit to Cash (`0%`)** on Day `0`. If **`RS COOL` (`X`)** cancels it, buy back `100%`. |
+| **Orange Thin Down Arrow (`CASCADE`)** | Fast growth-scare / liquidation waterfall (`L >= 80`, `M >= 30` rising) | **Exit to Cash (`0%`)** to protect capital (do not short naked). |
+| **Yellow Thin Up Arrow (`BUY 100%` / `PILOT 50%`)** | Panic washout + Dead-Cat Filter OPEN + Macro Guards passed | Buy **`100%`** if `VIX < 25`, or **`50%` Pilot** if `VIX 25–45` with calm yields (`TNX 21D <= +0.10`). |
+| **Deep Green Thin Up Arrow (`SURE`)** | Ultra-Clean bounce confirmed within 7 bars (`U` jumps, `RS < 50`, `M` drops) | **Scale any `50%` pilot to `100%`** and hold with high conviction. |
+| **Cyan Thin Up Arrow (`TL 50%`)** | Causal descending trendline breakout while in Cash + Macro OK | Enter **`50%` Pilot** re-entry. |
+| **Blue Thin Up Arrow (`BOS 100%`)** | Horizontal Bullish `BOS / CHoCH` while in `50%` Pilot + Macro OK | **Scale `50%` → `100%` Long** (or restore `100%` cleanly above `SMA-200` with `L < 60`). |
+| **Red `X` Stop (`STOP LOW` / `D+10 STOP` / `REBREAK`)** | Close `< 3D Washout Low`, still red at Day `+10`, or `L >= 80 & M >= 80` | **Exit back to Cash** immediately and wait for the next Cyan or Yellow arrow. |
 
 *(For single stocks like **`GOOG`**, we use a **Hybrid** rule: follow the main market gauges above **plus** check whether `GOOG` is outperforming or breaking down relative to `QQQ`, so you stay protected if `GOOG` has bad company-specific news while the rest of the market is fine.)*
