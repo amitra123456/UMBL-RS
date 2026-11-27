@@ -20,6 +20,7 @@ Think of it like a **car dashboard** with 6 gauges — each one watches a differ
 | **Model L** | *The Big-Money Exit Alarm* | Counts how many signs of heavy institutional selling are flashing at the same time (`0` to `100`). |
 | **Model B** | *The Panic / Bottom Detector* | Spots when selling has reached extreme fear and buyers are starting to step in near a low. |
 | **Model DC** | *The Trap (Dead-Cat) Filter* | Protects you from buying fake 1-day bounces during a crash by checking 4 simple safety rules first. |
+| **Model S** | *The Re-Entry Guide* | After a stop-out or exit, guides you back in safely via a **Descending Trendline Break (`50%` Pilot)** and **Bullish `BOS / CHoCH` (`100%`)** when macro stress is calm (`Model L < 60`, `Model M < 55`). |
 
 ---
 
@@ -38,13 +39,17 @@ UMBL-RS/
 ├── docs/
 │   ├── MODEL_ARCHITECTURE_AND_GUIDE.md    # Beginner's guide to every model, feature & weight
 │   └── charts/                            # Visual signal & comparison charts
-├── umbl_rs/                               # Core Python code for all 6 models
+├── umbl_rs/                               # Core Python code for all models
 │   ├── shared_data.py                     # Downloads & caches daily market data
 │   ├── tops_engine.py                     # Red Swan, Model U, Model M, and Model L
 │   ├── bottoms_engine.py                  # Model B and Model DC (Dead-Cat Filter)
+│   ├── structural_reentry.py              # Model S: Causal Trendline Break & Bullish BOS/CHoCH
 │   ├── instruments_engine.py              # Compares QQQ, SPY, SPX, MNQ, and GOOG
 │   ├── unified_backtester.py              # Combines all models into Buy / Trim / Cash rules
 │   └── plot_unified_signals.py            # Draws the Buy / Sell arrow charts
+├── tradingview/                           # Verified TradingView Pine Script v6 indicators
+│   ├── UMBL_RS_Signals_Overlay.pine       # Main chart overlay (thin arrows, candle price markers, trendline, HUD)
+│   └── UMBL_RS_Lower_Pane.pine            # Optional lower-pane curves (Model U, Red Swan, M, L)
 ├── scripts/
 │   ├── run_live_signals.py                # Prints today's live scores for QQQ, SPY, GOOG
 │   └── run_full_backtest.py               # Runs the combined strategy comparison

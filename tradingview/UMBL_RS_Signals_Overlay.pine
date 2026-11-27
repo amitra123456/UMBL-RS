@@ -1,5 +1,5 @@
 //@version=6
-indicator("UMBL-RS: Red Swan (4/5) & 2-Stage Green Bottoms [Overlay]", shorttitle="UMBL-RS Overlay", overlay=true, max_labels_count=500)
+indicator("UMBL-RS: Red Swan (4/5), 2-Stage Bottoms & Structural Re-Entry [Overlay]", shorttitle="UMBL-RS Overlay", overlay=true, max_labels_count=500, max_lines_count=500)
 
 // =============================================================================
 // 1. SELECTABLE PARAMETERS (Clean Defaults — All Tunable in Settings)
@@ -39,12 +39,25 @@ grn_d10_stop    = input.int(10, "Green Stop: Time-Stop Bars if Still Red (0=Off)
 grn_rebrk_on    = input.bool(true, "Green Stop: Emergency Re-Break (L>=80 & M>=80)", group=grp_inv)
 grn_track_win   = input.int(21, "Green Active Window (Bars)", minval=10, maxval=42, group=grp_inv)
 
-grp_vis = "5. Chart Display Options"
-show_red_arr   = input.bool(true, "Show Red Swan (4/5) Down Arrows", group=grp_vis)
-show_yel_arr   = input.bool(true, "Show Initial Bottom (Yellow) Up Arrows", group=grp_vis)
-show_dgrn_arr  = input.bool(true, "Show Ultra-Clean Bounce (Deep Green) Up Arrows", group=grp_vis)
+grp_re  = "5. Structural Re-Entry (Model S: Trendline 50% + BOS/CHoCH 100%)"
+tl_left        = input.int(5, "Trendline Pivot Left Bars", minval=2, maxval=15, group=grp_re)
+tl_right       = input.int(3, "Trendline Pivot Right Bars (Causal Confirm)", minval=1, maxval=10, group=grp_re)
+bos_left       = input.int(3, "BOS/CHoCH Pivot Left Bars", minval=2, maxval=10, group=grp_re)
+bos_right      = input.int(2, "BOS/CHoCH Pivot Right Bars (Causal Confirm)", minval=1, maxval=8, group=grp_re)
+re_max_l       = input.float(60.0, "Macro Guard: Max Model L (<)", minval=20.0, maxval=100.0, step=10.0, group=grp_re)
+re_max_m       = input.float(55.0, "Macro Guard: Max Model M (<)", minval=20.0, maxval=90.0, step=5.0, group=grp_re)
+re_state_only  = input.bool(true, "Only Fire Re-Entries When in Cash or 50% Pilot", group=grp_re)
+re_cooldown    = input.int(10, "Cooldown Bars Between Re-Entry Signals", minval=3, maxval=40, group=grp_re)
+
+grp_vis = "6. Chart Display Options"
+show_red_arr   = input.bool(true, "Show Red Swan (4/5) Thin Down Arrows", group=grp_vis)
+show_yel_arr   = input.bool(true, "Show Initial Bottom (Yellow) Thin Up Arrows", group=grp_vis)
+show_dgrn_arr  = input.bool(true, "Show Ultra-Clean Bounce (Deep Green) Thin Up Arrows", group=grp_vis)
+show_re_arr    = input.bool(true, "Show Structural Re-Entry Arrows (Cyan TL 50% | Blue BOS 100%)", group=grp_vis)
+show_tl_line   = input.bool(true, "Auto-Draw Causal Descending Trendline", group=grp_vis)
+show_px_marks  = input.bool(true, "Show Short Horizontal Entry/Exit Price Markers on Candles", group=grp_vis)
 show_inv_marks = input.bool(true, "Show Invalidation Markers (X) & Active Stop Line", group=grp_vis)
-show_tier_lbl  = input.bool(true, "Show Clean Tags (RS 4/5 | BUY 100% | SURE | CANCEL/STOP)", group=grp_vis)
+show_tier_lbl  = input.bool(true, "Show Clean Signal + Price Tags", group=grp_vis)
 show_ma_lines  = input.bool(false, "Show Reference EMA-20 & SMA-200", group=grp_vis)
 show_hud       = input.bool(true, "Show Live Status Table (Top-Right)", group=grp_vis)
 
@@ -85,6 +98,9 @@ f_log_ratio_chg(series float num, series float den, simple int lb) =>
     float r  = den > 1e-9 ? num / den : 1.0
     float rp = nz(r[lb], r)
     (r > 1e-9 and rp > 1e-9) ? math.log(r / rp) : 0.0
+
+f_mark_candle_px(series int x, series float px, series color col) =>
+    line.new(x - 1, px, x + 2, px, color=col, width=2, style=line.style_solid)
 
 // =============================================================================
 // 4. CORE REGIME MODELS: MODEL U, MODEL M (EMA-5), MODEL L (HYG/LQD)
@@ -215,7 +231,85 @@ macro_ok   = (vix < vix_max_cap) and ((vix < vix_tier1_cap) or (tnx_21d <= tnx_m
 yel_cond   = in_dd and wash_recent and dc_cleared and (close >= open) and macro_ok
 
 // =============================================================================
-// 7. FIRST-FIRE STATE TRACKER + VALIDATED RED & GREEN INVALIDATION LOGIC
+// 7. STRICTLY CAUSAL STRUCTURAL RE-ENTRY ENGINE (MODEL S: TL BREAK + BOS/CHoCH)
+// =============================================================================
+// Unconditional causal pivot calls (confirmed strictly `right` bars after pivot)
+tl_ph_val  = ta.pivothigh(high, tl_left, tl_right)
+bos_ph_val = ta.pivothigh(high, bos_left, bos_right)
+
+// --- 7A. Causal Descending Trendline (Lower-High Pivot Pair) ---
+var array<int>   tl_px_bars = array.new_int()
+var array<float> tl_px_vals = array.new_float()
+var bool         tl_active  = false
+var bool         tl_broken  = false
+var int          tl_t1      = na
+var float        tl_h1      = na
+var float        tl_slope   = na
+var line         cur_tl_ln  = na
+
+if not na(tl_ph_val)
+    int p_bar = bar_index - tl_right
+    int sz_p  = array.size(tl_px_bars)
+    bool far_enough = sz_p == 0 or (p_bar - array.get(tl_px_bars, sz_p - 1) >= 5)
+    if far_enough
+        array.push(tl_px_bars, p_bar)
+        array.push(tl_px_vals, tl_ph_val)
+        if array.size(tl_px_bars) > 25
+            array.shift(tl_px_bars)
+            array.shift(tl_px_vals)
+        int cur_sz = array.size(tl_px_bars)
+        if cur_sz >= 2
+            int   t2 = array.get(tl_px_bars, cur_sz - 1)
+            float h2 = array.get(tl_px_vals, cur_sz - 1)
+            int   found_t1 = na
+            float found_h1 = na
+            for k = cur_sz - 2 to 0
+                int   cand_t1 = array.get(tl_px_bars, k)
+                float cand_h1 = array.get(tl_px_vals, k)
+                if t2 - cand_t1 > 95
+                    break
+                if (t2 - cand_t1 >= 8) and (cand_h1 > h2 * 1.005)
+                    found_t1 := cand_t1
+                    found_h1 := cand_h1
+                    break
+            if not na(found_t1)
+                tl_t1     := found_t1
+                tl_h1     := found_h1
+                tl_slope  := (h2 - found_h1) / float(t2 - found_t1)
+                tl_active := true
+                tl_broken := false
+                if show_tl_line
+                    float init_y2 = tl_h1 + tl_slope * float(bar_index - tl_t1)
+                    cur_tl_ln := line.new(tl_t1, tl_h1, bar_index, init_y2, color=color.new(#ffd60a, 25), width=1, style=line.style_dashed)
+
+float tl_proj      = tl_active ? (tl_h1 + tl_slope * float(bar_index - tl_t1)) : na
+float tl_prev_proj = tl_active ? (tl_h1 + tl_slope * float(bar_index - 1 - tl_t1)) : na
+bool  tl_brk_raw   = false
+
+if tl_active and not tl_broken
+    if show_tl_line and not na(cur_tl_ln)
+        line.set_xy2(cur_tl_ln, bar_index, tl_proj)
+    if (close > tl_proj) and (close[1] <= tl_prev_proj * 1.005)
+        tl_brk_raw := true
+        tl_broken  := true
+
+// --- 7B. Causal Horizontal Bullish BOS / CHoCH ---
+var float cur_bos_sh = na
+var bool  bos_broken = false
+if not na(bos_ph_val)
+    cur_bos_sh := bos_ph_val
+    bos_broken := false
+
+bool bos_brk_raw = false
+if (not na(cur_bos_sh)) and (not bos_broken) and (close > cur_bos_sh)
+    bos_brk_raw := true
+    bos_broken  := true
+
+// Macro Safety Guard for Structural Re-Entries
+re_macro_ok = (model_l < re_max_l) and (model_m < re_max_m)
+
+// =============================================================================
+// 8. FIRST-FIRE STATE TRACKER + INVALIDATION + 2-STEP RE-ENTRY STATE MACHINE
 // =============================================================================
 var int   last_red_bar  = -9999
 var bool  rs_active     = false
@@ -231,7 +325,11 @@ var float yel_u0        = na
 var float yel_m0        = na
 var bool  uc_fired_cur  = false
 
-// --- Check Active Red Swan Invalidation (Primary: Model Cooling | Hard Cap: +7%) ---
+// Position state for Model S re-entries: 2 = FULL_LONG, 1 = PILOT_50, 0 = CASH/STOPPED
+var int   pos_state     = 2
+var int   last_re_bar   = -9999
+
+// --- Check Active Red Swan Invalidation ---
 bool   red_inv_fire   = false
 string red_inv_reason = ""
 if rs_active
@@ -251,7 +349,7 @@ if rs_active
         rs_active := false
         rs_arm_px := na
 
-// --- Check Active Green Bottom Invalidation (3D Washout Low | Day+10 Time-Stop | Re-Break) ---
+// --- Check Active Green Bottom Invalidation ---
 bool   grn_inv_fire   = false
 string grn_inv_reason = ""
 if grn_active
@@ -264,16 +362,19 @@ if grn_active
         grn_inv_reason := "STOP LOW"
         grn_active     := false
         grn_stop_px    := na
+        pos_state      := 0
     else if hit_d10
         grn_inv_fire   := true
         grn_inv_reason := "D+10 STOP"
         grn_active     := false
         grn_stop_px    := na
+        pos_state      := 0
     else if hit_rebrk
         grn_inv_fire   := true
         grn_inv_reason := "REBREAK"
         grn_active     := false
         grn_stop_px    := na
+        pos_state      := 0
     else if grn_age > grn_track_win
         grn_active  := false
         grn_stop_px := na
@@ -285,6 +386,11 @@ if red_fire
     rs_active    := true
     rs_arm_px    := close
     rs_age       := 0
+    pos_state    := 0
+
+// --- Bear Regime Exit to Cash if Below SMA-200 With Stress ---
+if pos_state == 2 and (not na(sma200)) and (close < sma200) and (model_l >= 40.0 or model_m >= 55.0)
+    pos_state := 0
 
 // --- First-Fire Initial Yellow Bottom ---
 yel_fire = yel_cond and (bar_index - last_yel_bar >= grn_cooldown)
@@ -297,48 +403,113 @@ if yel_fire
     yel_u0       := model_u
     yel_m0       := model_m
     uc_fired_cur := false
+    pos_state    := vix < vix_tier1_cap ? 2 : 1
 
-// --- Deep Green Ultra-Clean Confirmation (fires ONCE while Green is still active) ---
+// --- Deep Green Ultra-Clean Confirmation ---
 bars_since_yel = bar_index - last_yel_bar
 uc_eligible    = grn_active and (bars_since_yel >= 1) and (bars_since_yel <= uc_window) and (not uc_fired_cur) and (not na(yel_u0))
 uc_cond        = uc_eligible and ((model_u - yel_u0) >= uc_u_jump) and (model_u >= uc_u_floor) and (red_swan < uc_rs_max) and ((model_m - yel_m0) <= -uc_m_drop)
 if uc_cond
     uc_fired_cur := true
+    pos_state    := 2
+
+// --- 2-Step Structural Re-Entry Triggers (Model S) ---
+bool   tl_re_fire  = false
+bool   bos_re_fire = false
+string bos_tag_txt = "BOS 100%"
+
+bool can_tl  = (not re_state_only) or (pos_state == 0)
+bool can_bos = (not re_state_only) or (pos_state == 0 or pos_state == 1)
+
+if tl_brk_raw and re_macro_ok and can_tl and (bar_index - last_re_bar >= re_cooldown) and (not yel_fire)
+    tl_re_fire  := true
+    last_re_bar := bar_index
+    if pos_state == 0
+        pos_state := 1
+
+if bos_brk_raw and re_macro_ok and can_bos and (not tl_re_fire) and (not yel_fire) and (bar_index - last_re_bar >= re_cooldown)
+    bos_re_fire := true
+    last_re_bar := bar_index
+    if pos_state == 1
+        bos_tag_txt := "BOS 100%"
+        pos_state   := 2
+    else
+        bos_tag_txt := "BOS 50%"
+        pos_state   := 1
+
+// Restore FULL_LONG automatically when cleanly back above SMA-200 with calm macro
+if pos_state < 2 and (not na(sma200)) and (close > sma200) and (not rs_active) and (model_l < 60.0) and (not red_fire)
+    pos_state := 2
 
 // =============================================================================
-// 8. CLEAN PLOTS, ARROWS, INVALIDATION MARKERS & OPTIONAL HUD TABLE
+// 9. NEAT THIN ARROWS, SHORT CANDLE ENTRY/EXIT MARKERS & COMPACT HUD
 // =============================================================================
 plot(show_ma_lines ? ema20 : na, "EMA 20", color=color.new(#f0883e, 35), linewidth=1)
 plot(show_ma_lines ? sma200 : na, "SMA 200", color=color.new(#8b949e, 35), linewidth=2)
 plot(show_inv_marks and grn_active ? grn_stop_px : na, "Active Green 3D Washout Stop", color=color.new(#ff7b72, 25), linewidth=1, style=plot.style_linebr)
 
-plotshape(show_red_arr and red_fire, title="Red Swan 4/5 Top", style=shape.triangledown, location=location.abovebar, color=color.new(#ff3b30, 0), size=size.normal)
-plotshape(show_yel_arr and yel_fire, title="Initial Bottom (Yellow)", style=shape.triangleup, location=location.belowbar, color=color.new(#ffd60a, 0), size=size.normal)
-plotshape(show_dgrn_arr and uc_cond, title="Ultra-Clean Bounce (Deep Green)", style=shape.triangleup, location=location.belowbar, color=color.new(#008000, 0), size=size.large)
+// Neat Thin Arrows (arrowdown / arrowup — clean & uncluttered)
+plotshape(show_red_arr and red_fire, title="Red Swan 4/5 Top", style=shape.arrowdown, location=location.abovebar, color=color.new(#ff3b30, 0), size=size.small)
+plotshape(show_yel_arr and yel_fire, title="Initial Bottom (Yellow)", style=shape.arrowup, location=location.belowbar, color=color.new(#ffd60a, 0), size=size.small)
+plotshape(show_dgrn_arr and uc_cond, title="Ultra-Clean Bounce (Deep Green)", style=shape.arrowup, location=location.belowbar, color=color.new(#00a846, 0), size=size.small)
+plotshape(show_re_arr and tl_re_fire, title="Structural Re-Entry: Trendline Break (50%)", style=shape.arrowup, location=location.belowbar, color=color.new(#00e5ff, 0), size=size.small)
+plotshape(show_re_arr and bos_re_fire, title="Structural Re-Entry: Bullish BOS/CHoCH", style=shape.arrowup, location=location.belowbar, color=color.new(#3b82f6, 0), size=size.small)
 
-// Invalidation X Markers (Subtle & Clean)
-plotshape(show_inv_marks and red_inv_fire, title="Red Swan Invalidated (Model Cooling)", style=shape.xcross, location=location.abovebar, color=color.new(#58a6ff, 0), size=size.small)
-plotshape(show_inv_marks and grn_inv_fire, title="Green Bottom Invalidated (Stop Hit)", style=shape.xcross, location=location.belowbar, color=color.new(#ff7b72, 0), size=size.small)
+// Invalidation X Markers
+plotshape(show_inv_marks and red_inv_fire, title="Red Swan Invalidated (Model Cooling)", style=shape.xcross, location=location.abovebar, color=color.new(#58a6ff, 0), size=size.tiny)
+plotshape(show_inv_marks and grn_inv_fire, title="Green Bottom Invalidated (Stop Hit)", style=shape.xcross, location=location.belowbar, color=color.new(#ff7b72, 0), size=size.tiny)
 
-if show_tier_lbl and show_red_arr and red_fire
-    label.new(bar_index, high, "RS " + str.tostring(rs_pillars) + "/5", style=label.style_label_down, color=color.new(#ff3b30, 15), textcolor=color.white, size=size.tiny)
+// Short Horizontal Entry / Exit Price Markers on Signal Candles + Clean Price Tags
+string px_str = "$" + str.tostring(close, "0.00")
 
-if show_tier_lbl and show_yel_arr and yel_fire
-    string sz_txt = vix < vix_tier1_cap ? "BUY 100%" : "PILOT 50%"
-    label.new(bar_index, low, sz_txt, style=label.style_label_up, color=color.new(#ffd60a, 10), textcolor=color.black, size=size.tiny)
+if show_red_arr and red_fire
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#ff3b30, 0))
+    if show_tier_lbl
+        label.new(bar_index, high, "RS " + str.tostring(rs_pillars) + "/5 " + px_str, style=label.style_label_down, color=color.new(#ff3b30, 15), textcolor=color.white, size=size.tiny)
 
-if show_tier_lbl and show_dgrn_arr and uc_cond
-    label.new(bar_index, low, "SURE", style=label.style_label_up, color=color.new(#006400, 10), textcolor=color.white, size=size.tiny)
+if show_yel_arr and yel_fire
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#ffd60a, 0))
+    if show_tier_lbl
+        string sz_txt = (vix < vix_tier1_cap ? "BUY 100% " : "PILOT 50% ") + px_str
+        label.new(bar_index, low, sz_txt, style=label.style_label_up, color=color.new(#ffd60a, 10), textcolor=color.black, size=size.tiny)
 
-if show_tier_lbl and show_inv_marks and red_inv_fire
-    label.new(bar_index, high, red_inv_reason, style=label.style_label_down, color=color.new(#1f6feb, 20), textcolor=color.white, size=size.tiny)
+if show_dgrn_arr and uc_cond
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#00a846, 0))
+    if show_tier_lbl
+        label.new(bar_index, low, "SURE " + px_str, style=label.style_label_up, color=color.new(#006400, 10), textcolor=color.white, size=size.tiny)
 
-if show_tier_lbl and show_inv_marks and grn_inv_fire
-    label.new(bar_index, low, grn_inv_reason, style=label.style_label_up, color=color.new(#da3633, 20), textcolor=color.white, size=size.tiny)
+if show_re_arr and tl_re_fire
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#00e5ff, 0))
+    if show_tier_lbl
+        label.new(bar_index, low, "TL 50% " + px_str, style=label.style_label_up, color=color.new(#00b8d4, 15), textcolor=color.black, size=size.tiny)
+
+if show_re_arr and bos_re_fire
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#3b82f6, 0))
+    if show_tier_lbl
+        label.new(bar_index, low, bos_tag_txt + " " + px_str, style=label.style_label_up, color=color.new(#2563eb, 15), textcolor=color.white, size=size.tiny)
+
+if show_inv_marks and red_inv_fire
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#58a6ff, 0))
+    if show_tier_lbl
+        label.new(bar_index, high, red_inv_reason + " " + px_str, style=label.style_label_down, color=color.new(#1f6feb, 20), textcolor=color.white, size=size.tiny)
+
+if show_inv_marks and grn_inv_fire
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#ff7b72, 0))
+    if show_tier_lbl
+        label.new(bar_index, low, grn_inv_reason + " " + px_str, style=label.style_label_up, color=color.new(#da3633, 20), textcolor=color.white, size=size.tiny)
 
 // Compact Top-Right Live Status HUD
-var table hud = table.new(position.top_right, 2, 9, bgcolor=color.new(#0d1117, 15), border_color=color.new(#30363d, 0), border_width=1)
+var table hud = table.new(position.top_right, 2, 10, bgcolor=color.new(#0d1117, 15), border_color=color.new(#30363d, 0), border_width=1)
 if show_hud and barstate.islast
+    string re_hud_txt = tl_re_fire ? "TL 50% FIRE" : (bos_re_fire ? bos_tag_txt + " FIRE" : (re_macro_ok ? (pos_state == 0 ? "ARMED (CASH)" : (pos_state == 1 ? "PILOT 50%" : "LONG 100%")) : "MACRO BLOCK"))
+    color  re_hud_col = tl_re_fire ? color.aqua : (bos_re_fire ? color.new(#60a5fa, 0) : (re_macro_ok ? (pos_state == 2 ? color.lime : color.yellow) : color.red))
     table.cell(hud, 0, 0, "UMBL-RS Live", text_color=color.white, text_size=size.small, bgcolor=color.new(#161b22, 0))
     table.cell(hud, 1, 0, syminfo.ticker, text_color=color.new(#58a6ff, 0), text_size=size.small, bgcolor=color.new(#161b22, 0))
     table.cell(hud, 0, 1, "Red Swan", text_color=color.silver, text_size=size.tiny)
@@ -357,12 +528,16 @@ if show_hud and barstate.islast
     table.cell(hud, 1, 7, rs_active ? "ACTIVE (D+" + str.tostring(rs_age) + ")" : (red_inv_fire ? "CANCELLED" : "IDLE"), text_color=rs_active ? color.red : (red_inv_fire ? color.aqua : color.gray), text_size=size.tiny)
     table.cell(hud, 0, 8, "Green Stop", text_color=color.silver, text_size=size.tiny)
     table.cell(hud, 1, 8, grn_active and not na(grn_stop_px) ? "$" + str.tostring(grn_stop_px, "0.00") + " (D+" + str.tostring(grn_age) + ")" : (grn_inv_fire ? "STOPPED" : "IDLE"), text_color=grn_active ? color.lime : (grn_inv_fire ? color.orange : color.gray), text_size=size.tiny)
+    table.cell(hud, 0, 9, "Re-Entry (S)", text_color=color.silver, text_size=size.tiny)
+    table.cell(hud, 1, 9, re_hud_txt, text_color=re_hud_col, text_size=size.tiny)
 
 // =============================================================================
-// 9. TRADINGVIEW ALERTS
+// 10. TRADINGVIEW ALERTS
 // =============================================================================
 alertcondition(red_fire, title="UMBL-RS: Red Swan 4/5 Top", message="UMBL-RS Red Swan 4/5 Top fired on {{ticker}} at {{close}}")
 alertcondition(red_inv_fire, title="UMBL-RS: Red Swan Invalidated (Model Cooling)", message="UMBL-RS Red Swan cancelled on {{ticker}} at {{close}}")
 alertcondition(yel_fire, title="UMBL-RS: Initial Yellow Bottom", message="UMBL-RS Initial Yellow Bottom fired on {{ticker}} at {{close}}")
 alertcondition(uc_cond, title="UMBL-RS: Ultra-Clean Deep Green Bounce", message="UMBL-RS Ultra-Clean Deep Green Bounce confirmed on {{ticker}} at {{close}}")
 alertcondition(grn_inv_fire, title="UMBL-RS: Green Bottom Invalidated (Stop Hit)", message="UMBL-RS Green Bottom invalidated on {{ticker}} at {{close}}")
+alertcondition(tl_re_fire, title="UMBL-RS: Structural Re-Entry (Trendline Break 50%)", message="UMBL-RS Descending Trendline Break (50% Pilot) fired on {{ticker}} at {{close}}")
+alertcondition(bos_re_fire, title="UMBL-RS: Structural Re-Entry (Bullish BOS/CHoCH)", message="UMBL-RS Bullish BOS/CHoCH Re-Entry fired on {{ticker}} at {{close}}")

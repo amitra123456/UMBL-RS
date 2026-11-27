@@ -14,6 +14,11 @@ from .shared_data import (
     run_causal_backtest,
     zscore_causal,
 )
+from .structural_reentry import (
+    compute_causal_bos_choch,
+    compute_causal_trendline_break,
+    compute_structural_reentry_signals,
+)
 
 __all__ = [
     "CACHE_DIR",
@@ -28,5 +33,8 @@ __all__ = [
     "load_panel",
     "run_causal_backtest",
     "zscore_causal",
+    "compute_causal_bos_choch",
+    "compute_causal_trendline_break",
+    "compute_structural_reentry_signals",
 ]
 

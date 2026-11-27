@@ -268,6 +268,53 @@ def test_png_artifacts_exist_and_nonempty() -> None:
         assert size > 10_000, f"PNG artifact suspiciously small ({size} bytes): {png_path}"
 
 
+def test_structural_reentry_zero_lookahead(panel: dict[str, Any]) -> None:
+    """Truncating OHLCV at 2023-12-29 must produce bit-identical TL & BOS signals."""
+    from umbl_rs.structural_reentry import compute_causal_bos_choch, compute_causal_trendline_break
+
+    qqq = panel["targets"]["QQQ"]
+    cut = pd.Timestamp("2023-12-29")
+    qqq_trunc = qqq.loc[:cut]
+
+    tl_full = compute_causal_trendline_break(qqq).loc[:cut]
+    tl_trunc = compute_causal_trendline_break(qqq_trunc)
+    assert tl_full["tl_break"].equals(tl_trunc["tl_break"]), "Lookahead detected in causal trendline break"
+    assert np.allclose(
+        tl_full["tl_val"].fillna(-1.0).to_numpy(),
+        tl_trunc["tl_val"].fillna(-1.0).to_numpy(),
+        atol=1e-12,
+    ), "Lookahead detected in causal trendline projection"
+
+    bos_full = compute_causal_bos_choch(qqq).loc[:cut]
+    bos_trunc = compute_causal_bos_choch(qqq_trunc)
+    assert bos_full["bull_bos"].equals(bos_trunc["bull_bos"]), "Lookahead detected in causal BOS/CHoCH"
+    assert np.allclose(
+        bos_full["last_sh"].fillna(-1.0).to_numpy(),
+        bos_trunc["last_sh"].fillna(-1.0).to_numpy(),
+        atol=1e-12,
+    ), "Lookahead detected in causal swing high"
+
+
+def test_structural_reentry_combined_signals(panel: dict[str, Any]) -> None:
+    """Verify combined Model S signals fire cleanly and obey the Macro Guard."""
+    from umbl_rs.structural_reentry import compute_structural_reentry_signals
+
+    qqq = panel["targets"]["QQQ"]
+    macro = panel["macro"]
+    uni = compute_unified_weights(qqq, macro, symbol="QQQ", mode="long_only_twostage")
+    s_df = compute_structural_reentry_signals(qqq, uni["model_l"], uni["m_ema5"])
+
+    for col in ("tl_val", "tl_break", "last_sh", "bull_bos", "macro_ok", "tl_reentry_50", "bos_reentry_100"):
+        assert col in s_df.columns, f"Missing column {col} in structural reentry output"
+
+    # Macro guard must block any reentry when macro_ok is False
+    assert not (s_df["tl_reentry_50"] & ~s_df["macro_ok"]).any()
+    assert not (s_df["bos_reentry_100"] & ~s_df["macro_ok"]).any()
+    # Must detect the classic Nov 2023 descending trendline breakout window
+    nov23 = s_df.loc["2023-11-01":"2023-11-15"]
+    assert bool(nov23["tl_break"].any()), "Expected causal descending trendline break in early Nov 2023"
+
+
 # ---------------------------------------------------------------------------
 # Diagnostic Audit Runner (Sections 1, 2, 3, 4)
 # ---------------------------------------------------------------------------
