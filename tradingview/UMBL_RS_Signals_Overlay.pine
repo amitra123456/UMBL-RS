@@ -13,6 +13,13 @@ rs_near_hi_pct = input.float(5.0, "Max % Below 63D High", minval=1.0, maxval=15.
 rs_ema_len     = input.int(5, "Red Swan EMA Smoothing", minval=1, maxval=20, group=grp_rs)
 rs_cooldown    = input.int(25, "Cooldown Bars Between Red Arrows", minval=5, maxval=60, group=grp_rs)
 
+grp_cas = "1B. Stage 2 Cascade Exit (Orange Down Arrow: Model L + Model M)"
+cas_min_l      = input.float(80.0, "Cascade Min Model L (>=)", minval=40.0, maxval=100.0, step=20.0, group=grp_cas)
+cas_min_m      = input.float(30.0, "Cascade Min Model M (>=)", minval=15.0, maxval=75.0, step=5.0, group=grp_cas)
+cas_max_dd     = input.float(10.0, "Max % Below 42D High (Avoid Chasing Bottoms)", minval=4.0, maxval=20.0, step=1.0, group=grp_cas)
+cas_cooldown   = input.int(25, "Cooldown Bars Between Cascade Arrows", minval=5, maxval=60, group=grp_cas)
+cas_skip_rs    = input.int(15, "Skip Cascade Within N Bars of Red Swan", minval=0, maxval=30, group=grp_cas)
+
 grp_grn = "2. Green Bottoms (Yellow = Initial | Deep Green = Ultra-Clean)"
 wash_thresh    = input.float(53.3, "Washout Score Threshold (QQQ 53.3 / SPY 50.5)", minval=30.0, maxval=80.0, step=0.5, group=grp_grn)
 wash_lookback  = input.int(3, "2-Step Washout Lookback Bars", minval=1, maxval=5, group=grp_grn)
@@ -51,6 +58,7 @@ re_cooldown    = input.int(10, "Cooldown Bars Between Re-Entry Signals", minval=
 
 grp_vis = "6. Chart Display Options"
 show_red_arr   = input.bool(true, "Show Red Swan (4/5) Thin Down Arrows", group=grp_vis)
+show_cas_arr   = input.bool(true, "Show Stage 2 Cascade Exit (Orange) Thin Down Arrows", group=grp_vis)
 show_yel_arr   = input.bool(true, "Show Initial Bottom (Yellow) Thin Up Arrows", group=grp_vis)
 show_dgrn_arr  = input.bool(true, "Show Ultra-Clean Bounce (Deep Green) Thin Up Arrows", group=grp_vis)
 show_re_arr    = input.bool(true, "Show Structural Re-Entry Arrows (Cyan TL 50% | Blue BOS 100%)", group=grp_vis)
@@ -388,6 +396,15 @@ if red_fire
     rs_age       := 0
     pos_state    := 0
 
+// --- Stage 2 Cascade Exit (Orange Down Arrow: L>=80 & M>=30 & dM>0 & C<EMA20 & DD>=-10%) ---
+var int last_cas_bar = -9999
+dd42_pct   = hi42 > 0 ? (close / hi42 - 1.0) * 100.0 : 0.0
+cas_cond   = (model_l >= cas_min_l) and (model_m >= cas_min_m) and (dm_ema5 > 0.0) and (close < ema20) and (dd42_pct >= -cas_max_dd)
+cas_fire   = cas_cond and (not red_fire) and (bar_index - last_cas_bar >= cas_cooldown) and (bar_index - last_red_bar > cas_skip_rs)
+if cas_fire
+    last_cas_bar := bar_index
+    pos_state    := 0
+
 // --- Bear Regime Exit to Cash if Below SMA-200 With Stress ---
 if pos_state == 2 and (not na(sma200)) and (close < sma200) and (model_l >= 40.0 or model_m >= 55.0)
     pos_state := 0
@@ -450,6 +467,7 @@ plot(show_inv_marks and grn_active ? grn_stop_px : na, "Active Green 3D Washout 
 
 // Neat Thin Arrows (arrowdown / arrowup — clean & uncluttered)
 plotshape(show_red_arr and red_fire, title="Red Swan 4/5 Top", style=shape.arrowdown, location=location.abovebar, color=color.new(#ff3b30, 0), size=size.small)
+plotshape(show_cas_arr and cas_fire, title="Stage 2 Cascade Exit (M+L)", style=shape.arrowdown, location=location.abovebar, color=color.new(#ff9500, 0), size=size.small)
 plotshape(show_yel_arr and yel_fire, title="Initial Bottom (Yellow)", style=shape.arrowup, location=location.belowbar, color=color.new(#ffd60a, 0), size=size.small)
 plotshape(show_dgrn_arr and uc_cond, title="Ultra-Clean Bounce (Deep Green)", style=shape.arrowup, location=location.belowbar, color=color.new(#00a846, 0), size=size.small)
 plotshape(show_re_arr and tl_re_fire, title="Structural Re-Entry: Trendline Break (50%)", style=shape.arrowup, location=location.belowbar, color=color.new(#00e5ff, 0), size=size.small)
@@ -467,6 +485,12 @@ if show_red_arr and red_fire
         f_mark_candle_px(bar_index, close, color.new(#ff3b30, 0))
     if show_tier_lbl
         label.new(bar_index, high, "RS " + str.tostring(rs_pillars) + "/5 " + px_str, style=label.style_label_down, color=color.new(#ff3b30, 15), textcolor=color.white, size=size.tiny)
+
+if show_cas_arr and cas_fire
+    if show_px_marks
+        f_mark_candle_px(bar_index, close, color.new(#ff9500, 0))
+    if show_tier_lbl
+        label.new(bar_index, high, "CASCADE " + px_str, style=label.style_label_down, color=color.new(#ff9500, 15), textcolor=color.black, size=size.tiny)
 
 if show_yel_arr and yel_fire
     if show_px_marks
@@ -535,6 +559,7 @@ if show_hud and barstate.islast
 // 10. TRADINGVIEW ALERTS
 // =============================================================================
 alertcondition(red_fire, title="UMBL-RS: Red Swan 4/5 Top", message="UMBL-RS Red Swan 4/5 Top fired on {{ticker}} at {{close}}")
+alertcondition(cas_fire, title="UMBL-RS: Stage 2 Cascade Exit (M+L)", message="UMBL-RS Stage 2 Cascade Exit (M+L) fired on {{ticker}} at {{close}}")
 alertcondition(red_inv_fire, title="UMBL-RS: Red Swan Invalidated (Model Cooling)", message="UMBL-RS Red Swan cancelled on {{ticker}} at {{close}}")
 alertcondition(yel_fire, title="UMBL-RS: Initial Yellow Bottom", message="UMBL-RS Initial Yellow Bottom fired on {{ticker}} at {{close}}")
 alertcondition(uc_cond, title="UMBL-RS: Ultra-Clean Deep Green Bounce", message="UMBL-RS Ultra-Clean Deep Green Bounce confirmed on {{ticker}} at {{close}}")
