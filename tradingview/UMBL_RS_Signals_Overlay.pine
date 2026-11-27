@@ -54,6 +54,7 @@ bos_right      = input.int(2, "BOS/CHoCH Pivot Right Bars (Causal Confirm)", min
 re_max_l       = input.float(60.0, "Macro Guard: Max Model L (<)", minval=20.0, maxval=100.0, step=10.0, group=grp_re)
 re_max_m       = input.float(55.0, "Macro Guard: Max Model M (<)", minval=20.0, maxval=90.0, step=5.0, group=grp_re)
 re_state_only  = input.bool(true, "Only Fire Re-Entries When in Cash or 50% Pilot", group=grp_re)
+re_allow_bos50 = input.bool(false, "Allow Cold Blue BOS 50% From Cash (Off = BOS 100% Scale-Up Only)", group=grp_re)
 re_cooldown    = input.int(10, "Cooldown Bars Between Re-Entry Signals", minval=3, maxval=40, group=grp_re)
 
 grp_vis = "6. Chart Display Options"
@@ -436,7 +437,7 @@ bool   bos_re_fire = false
 string bos_tag_txt = "BOS 100%"
 
 bool can_tl  = (not re_state_only) or (pos_state == 0)
-bool can_bos = (not re_state_only) or (pos_state == 0 or pos_state == 1)
+bool can_bos = (not re_state_only) or (pos_state == 1) or (re_allow_bos50 and pos_state == 0)
 
 if tl_brk_raw and re_macro_ok and can_tl and (bar_index - last_re_bar >= re_cooldown) and (not yel_fire)
     tl_re_fire  := true

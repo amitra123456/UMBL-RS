@@ -25,6 +25,15 @@ Think of it like a **car dashboard** with **7 gauges** — each one watches a di
 
 ---
 
+## Recommended Profiles & Verified Results (`2008–2026`, Strict Next-Open, `10 bps` Friction)
+
+| Asset | Best TradingView / Model Profile | OOS (`2020–2026`) CAGR / MaxDD / Sharpe | Full 19Y (`2008–2026`) CAGR / MaxDD / Sharpe | vs. Buy & Hold 19Y |
+| :--- | :--- | :---: | :---: | :---: |
+| **`QQQ`** | **Full Playbook** *(Red Swan + Cascade + Yel/Grn + TL `50%` + BOS `100%`)* | **`19.41%` / `-22.01%` / `0.96`** | **`15.20%` / `-22.01%` / `0.92`** | `15.26%` / `-49.40%` / `0.68` |
+| **`SPY`** | **Core Playbook** *(Red Swan + Yellow/Green Only — Cascade & Model S OFF)* | **`11.20%` / `-25.00%` / `0.70`** | **`10.36%` / `-25.00%` / `0.79`** | `10.81%` / `-51.92%` / `0.55` |
+
+---
+
 ## Visual Overview (`QQQ`, `SPY`, and `GOOG`)
 
 ![Buy and Sell Signals on QQQ, SPY, and GOOG](docs/charts/unified_top_bottom_qqq_spy_goog.png)

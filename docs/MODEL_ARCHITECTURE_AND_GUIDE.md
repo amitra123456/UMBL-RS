@@ -216,3 +216,48 @@ Always evaluate signals at **Daily Close** (or execute at **Next-Day Open**). On
 | **Red `X` Stop (`STOP LOW` / `D+10 STOP` / `REBREAK`)** | Close `< 3D Washout Low`, still red at Day `+10`, or `L >= 80 & M >= 80` | **Exit back to Cash** immediately and wait for the next Cyan or Yellow arrow. |
 
 *(For single stocks like **`GOOG`**, we use a **Hybrid** rule: follow the main market gauges above **plus** check whether `GOOG` is outperforming or breaking down relative to `QQQ`, so you stay protected if `GOOG` has bad company-specific news while the rest of the market is fine.)*
+
+---
+
+## 9. Verified `QQQ` & `SPY` Strategy Profiles (`2008–2026`)
+
+Tested strictly causally (**Next-Day Open** execution, **`10 bps`** friction per turn, real **`^IRX`** T-Bill cash yield, zero lookahead) across In-Sample (`2008–2019`), Untouched Out-of-Sample (`2020–2026`), and Full 19 Years (`2008–2026`):
+
+### Recommended `QQQ` Profile: **Full Playbook**
+Enable **Red Swan (`RS 4/5`) + Stage 2 Cascade (`CASCADE`) + Yellow/Green Bottoms + Cyan `TL 50%` + Blue `BOS 100%`** *(keep Cold `BOS 50%` OFF)*.
+
+| `QQQ` Strategy | Period | CAGR | Max Drawdown | Sharpe | Calmar | Avg Exposure | Turns / Yr |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Buy & Hold `QQQ`** | IS (`2008–2019`) | `13.82%` | `-49.40%` | `0.70` | `0.28` | `100.0%` | `0.1` |
+| **Core Only (`Red + Yel/Grn`)** | IS (`2008–2019`) | `12.32%` | `-22.66%` | `0.87` | `0.54` | `78.7%` | `5.7` |
+| **Full Playbook (`QQQ` Best)** | **IS (`2008–2019`)** | **`12.82%`** | **`-18.12%`** | **`0.90`** | **`0.71`** | `80.1%` | `7.4` |
+| **Buy & Hold `QQQ`** | OOS (`2020–2026`) | `17.76%` | `-35.12%` | `0.66` | `0.51` | `99.9%` | `0.1` |
+| **Core Only (`Red + Yel/Grn`)** | OOS (`2020–2026`) | `17.59%` | `-25.47%` | `0.87` | `0.69` | `77.6%` | `3.8` |
+| **Full Playbook (`QQQ` Best)** | **OOS (`2020–2026`)** | **`19.41%`** | **`-22.01%`** | **`0.96`** | **`0.88`** | `78.1%` | `5.8` |
+| **Buy & Hold `QQQ`** | Full 19Y (`2008–2026`) | `15.26%` | `-49.40%` | `0.68` | `0.31` | `100.0%` | `0.1` |
+| **Full Playbook (`QQQ` Best)** | **Full 19Y (`2008–2026`)** | **`15.20%`** | **`-22.01%`** | **`0.92`** | **`0.69`** | `79.4%` | `6.8` |
+
+**`QQQ` Year-by-Year Untouched OOS (`2020–2026`):**
+
+| Year | B&H Return | B&H MaxDD | **Full Playbook Return** | **Full Playbook MaxDD** | Avg Exposure | Edge vs. B&H |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **2020** | `+47.79%` | `-28.56%` | **`+60.53%`** | **`-12.75%`** | `80.2%` | **`+12.74%`** |
+| **2021** | `+27.42%` | `-10.85%` | `+21.28%` | `-10.85%` | `97.6%` | `-6.14%` |
+| **2022** | `-32.58%` | `-34.83%` | **`-16.14%`** | **`-20.03%`** | `23.3%` | **`+16.44%`** |
+| **2023** | `+54.86%` | `-10.78%` | `+31.49%` | `-10.94%` | `84.8%` | `-23.37%` |
+| **2024** | `+25.58%` | `-13.56%` | **`+26.62%`** | **`-10.43%`** | `98.0%` | **`+1.04%`** |
+| **2025** | `+20.77%` | `-22.77%` | `+15.06%` | **`-10.30%`** | `80.0%` | `-5.71%` |
+| **2026** | `+3.55%` | `-19.90%` | **`+8.69%`** | **`-12.38%`** | `82.8%` | **`+5.14%`** |
+
+### Recommended `SPY` Profile: **Core Playbook (`Red Swan + Yellow/Green Only`)**
+Because `SPY` is slower and choppier than `QQQ`, uncheck **Stage 2 Cascade** and **Model S** in TradingView settings and use **Red Swan (`RS 4/5`) + Yellow/Green Bottoms**:
+
+| `SPY` Strategy | Period | CAGR | Max Drawdown | Sharpe | Calmar | Avg Exposure | Turns / Yr |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Buy & Hold `SPY`** | IS (`2008–2019`) | `9.09%` | `-51.92%` | `0.51` | `0.18` | `100.0%` | `0.1` |
+| **Core Playbook (`SPY` Best)** | **IS (`2008–2019`)** | **`9.89%`** | **`-21.94%`** | **`0.84`** | **`0.45`** | `77.1%` | `4.6` |
+| **Buy & Hold `SPY`** | OOS (`2020–2026`) | `13.89%` | `-33.72%` | `0.61` | `0.41` | `99.9%` | `0.1` |
+| **Core Playbook (`SPY` Best)** | **OOS (`2020–2026`)** | **`11.20%`** | **`-25.00%`** | **`0.70`** | **`0.45`** | `77.7%` | `4.9` |
+| **Buy & Hold `SPY`** | Full 19Y (`2008–2026`) | `10.81%` | `-51.92%` | `0.55` | `0.21` | `100.0%` | `0.1` |
+| **Core Playbook (`SPY` Best)** | **Full 19Y (`2008–2026`)** | **`10.36%`** | **`-25.00%`** | **`0.79`** | **`0.41`** | `77.3%` | `4.7` |
+| *Full Playbook (`+ Cascade + Model S`)* | *Full 19Y (`2008–2026`)* | *`8.60%`* | *`-25.05%`* | *`0.63`* | *`0.34`* | *`78.9%`* | *`6.9`* |
