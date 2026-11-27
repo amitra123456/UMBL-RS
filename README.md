@@ -32,6 +32,11 @@ Think of it like a **car dashboard** with **7 gauges** — each one watches a di
 | **`QQQ`** | **Full Playbook** *(Red Swan + Cascade + Yel/Grn + TL `50%` + BOS `100%`)* | **`19.41%` / `-22.01%` / `0.96`** | **`15.20%` / `-22.01%` / `0.92`** | `15.26%` / `-49.40%` / `0.68` |
 | **`SPY`** | **Core Playbook** *(Red Swan + Yellow/Green Only — Cascade & Model S OFF)* | **`11.20%` / `-25.00%` / `0.70`** | **`10.36%` / `-25.00%` / `0.79`** | `10.81%` / `-51.92%` / `0.55` |
 
+> **Anti-Overfitting Stress Tests & Live Best Practices:**
+> - **Unseen ETFs (`2008–2026`, zero tuning):** The **Core Playbook (`Red + Yellow/Green`)** cut 19-year MaxDD roughly in half and beat Buy & Hold Sharpe on unseen **`SMH`** (`0.87` vs `0.69`; OOS **`35.7%` CAGR / `1.10` Sharpe**), **`XLK`** (`0.86` vs `0.66`), and **`DIA`** (`0.63` vs `0.51`).
+> - **`QQQ` Parameter Jitter (`40` random `±15%–20%` draws):** **`95%–97.5%`** beat Buy & Hold Sharpe (`0.83–0.84` median) and **`100%`** beat Buy & Hold MaxDD (`-25.8%` median vs `-49.4%`).
+> - **Golden Rules:** Act only on **Daily Close / Next Open**, keep **Cold `BOS 50%` OFF**, treat **Orange `CASCADE`** as a defensive Cash exit (not a naked short), and respect the **3 Hard Green Stops** (`STOP LOW`, `D+10 STOP`, `REBREAK`). See **Section 10** of [`docs/MODEL_ARCHITECTURE_AND_GUIDE.md`](docs/MODEL_ARCHITECTURE_AND_GUIDE.md).
+
 ---
 
 ## Visual Overview (`QQQ`, `SPY`, and `GOOG`)

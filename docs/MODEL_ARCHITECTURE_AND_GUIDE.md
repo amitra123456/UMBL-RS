@@ -261,3 +261,32 @@ Because `SPY` is slower and choppier than `QQQ`, uncheck **Stage 2 Cascade** and
 | **Buy & Hold `SPY`** | Full 19Y (`2008–2026`) | `10.81%` | `-51.92%` | `0.55` | `0.21` | `100.0%` | `0.1` |
 | **Core Playbook (`SPY` Best)** | **Full 19Y (`2008–2026`)** | **`10.36%`** | **`-25.00%`** | **`0.79`** | **`0.41`** | `77.3%` | `4.7` |
 | *Full Playbook (`+ Cascade + Model S`)* | *Full 19Y (`2008–2026`)* | *`8.60%`* | *`-25.05%`* | *`0.63`* | *`0.34`* | *`78.9%`* | *`6.9`* |
+
+---
+
+## 10. Anti-Overfitting Stress Tests & Live Trading Best Practices
+
+Before trading real capital, the exact frozen `QQQ` rules were subjected to two strict anti-overfitting tests:
+
+### A. Completely Unseen ETFs (`2008–2026`, Zero Parameter Tuning)
+
+| Unseen ETF | Buy & Hold 19Y (CAGR / MaxDD / Shp) | **Core Playbook (`Red + Yel/Grn`) 19Y** | *Full Playbook (`+ Cascade + S`) 19Y* | OOS (`2020–2026`) Core CAGR / MaxDD / Shp |
+| :--- | :---: | :---: | :---: | :---: |
+| **`SMH`** *(Semis)* | `20.07%` / `-55.86%` / `0.69` | **`20.29%` / `-28.85%` / `0.87`** | `18.28%` / `-29.06%` / `0.78` | **`35.73%` / `-25.31%` / `1.10`** |
+| **`XLK`** *(Tech)* | `15.47%` / `-49.55%` / `0.66` | **`15.17%` / `-22.64%` / `0.86`** | `13.67%` / `-23.95%` / `0.78` | **`18.83%` / `-22.30%` / `0.82`** |
+| **`DIA`** *(Dow 30)* | `9.75%` / `-48.56%` / `0.51` | **`8.18%` / `-20.55%` / `0.63`** | `6.43%` / `-23.02%` / `0.46` | `7.73%` / **`-20.55%`** / `0.44` |
+| **`IWM`** *(Small Cap)* | `8.41%` / `-54.26%` / `0.39` | `6.55%` / **`-29.94%`** / **`0.39`** | `4.17%` / `-36.57%` / `0.25` | `6.28%` / **`-25.94%`** / `0.28` |
+
+### B. `QQQ` Parameter-Jitter Test (`40` Simultaneous `±15%–20%` Random Perturbations)
+* **Pass Rate vs. Buy & Hold:** **`95.0%`** (19Y) and **`97.5%`** (OOS) of randomly perturbed parameter sets still beat Buy & Hold Sharpe, and **`100.0%`** cut Max Drawdown substantially.
+* **Realistic De-Biased Expectation (`QQQ` Median):** Expect **`~0.83–0.84` Sharpe** and **`~-25%` MaxDD** (vs. `0.66–0.68` Sharpe and `-35%` to `-49%` MaxDD for Buy & Hold) rather than the top-decile peak (`0.96` Sharpe).
+
+### C. Best Practices for Live Entry & Exit
+1. **Trade Daily Closes Only:** Check signals at **3:55–4:00 PM ET** and execute at the Close or Next-Day Open. Never react to intraday arrows before the daily candle closes.
+2. **Match the Profile to the Asset:**
+   - **Universal Default (`SPY`, `XLK`, `DIA`, `SMH`, or conservative `QQQ`):** Use the **Core Playbook (`Red Swan + Yellow/Green`)** — it beat Buy & Hold Sharpe on every unseen large-cap/tech ETF with lower turnover.
+   - **High-Beta Growth (`QQQ` / `SMH`):** Optionally enable **Orange `CASCADE` + Cyan `TL 50%` + Blue `BOS 100%`** (keep **Cold `BOS 50%` OFF**).
+3. **Treat Orange `CASCADE` as Cash Protection — Never a Naked Short:** Roughly 1 in 3 cascade alerts is a fast V-bottom; step into Cash/T-Bills (`SGOV`/`BIL`) and let the Yellow, Cyan, or `SMA-200` rules bring you back in.
+4. **Act on Day `0` for Red Swan (`RS 4/5`), and Honor `RS COOL`:** Don't wait for a red bar after a `4/5` Red Swan fires; if **`RS COOL` (`X`)** subsequently cancels it (`RS < 55`, `VIX/VIX3M < 0.90`, `Close > EMA-20`), re-enter cleanly.
+5. **Respect the 3 Hard Stops on Bottom Entries (`STOP LOW`, `D+10 STOP`, `REBREAK`):** Cut failed bottom trades immediately and never revenge-buy — wait for the next Cyan (`TL 50%`), Yellow, or `SMA-200` reclaim.
+6. **Freeze Parameters:** Do not re-tune thresholds after a whipsaw year. Judge the system on **drawdown survival** across bear markets, not on outperforming Buy & Hold during straight-up bull years.
